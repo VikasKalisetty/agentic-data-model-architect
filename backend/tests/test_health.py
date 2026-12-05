@@ -9,8 +9,7 @@ def test_health_endpoint_reports_sample_erp_mode() -> None:
     response = client.get("/api/health")
 
     assert response.status_code == 200
-    assert response.json() == {
-        "status": "ok",
-        "mode": "sample_erp",
-        "environment": "development",
-    }
+    assert response.json()["status"] == "ok"
+    assert response.json()["mode"] == "sample_erp"
+    assert response.json()["environment"] == "development"
+    assert isinstance(response.json()["sample_database_seeded"], bool)

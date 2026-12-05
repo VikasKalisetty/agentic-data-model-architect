@@ -1,4 +1,8 @@
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 
 
 class Settings(BaseSettings):
@@ -6,8 +10,8 @@ class Settings(BaseSettings):
     environment: str = "development"
     api_prefix: str = "/api"
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
-    duckdb_sample_path: str = "backend/data/epicor_sample.duckdb"
-    sqlite_app_state_path: str = "backend/data/app_state.db"
+    duckdb_sample_path: Path = REPOSITORY_ROOT / "backend/data/epicor_sample.duckdb"
+    sqlite_app_state_path: Path = REPOSITORY_ROOT / "backend/data/app_state.db"
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -1,2 +1,4 @@
 *.duckdb
 *.db
+*.db-shm
+*.db-wal
