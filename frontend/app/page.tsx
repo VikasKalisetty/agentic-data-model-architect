@@ -2,13 +2,24 @@
 
 import {
   Activity,
+  AlertTriangle,
   Boxes,
   Check,
   CircleAlert,
   Database,
+  Download,
+  FileCode2,
+  GitBranch,
+  Home as HomeIcon,
+  Layers3,
+  PanelRightClose,
   Play,
   RefreshCw,
+  Search,
+  Settings,
   ScrollText,
+  Table2,
+  Workflow,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -49,7 +60,45 @@ type ScopePreset = "p1_core" | "p1_p2" | "full" | "custom";
 type RunStatus = "queued" | "running" | "completed" | "failed";
 type WorkflowNodeData = { label: string; status: string };
 type WorkflowFlowNode = Node<WorkflowNodeData>;
-type ActivityEvent = { type: string; payload: Record<string, unknown> };
+type ActivityEvent = {
+  event_id?: number;
+  type: string;
+  payload: Record<string, unknown>;
+  created_at?: string;
+};
+type ArtifactSummary = {
+  id: string;
+  name: string;
+  producer_node: string;
+  version: number;
+};
+type ArtifactDetail = ArtifactSummary & {
+  content: Record<string, unknown>;
+  created_at: string;
+};
+type ProjectSummary = { id: string; name: string; created_at: string };
+type RunSummary = {
+  id: string;
+  project_id: string;
+  status: RunStatus;
+  created_at: string;
+  scope: {
+    preset: ScopePreset;
+    selected_tables?: string[] | null;
+    use_ice_metadata: boolean;
+  };
+};
+type InspectorSelection =
+  | { kind: "node"; id: string; label: string }
+  | { kind: "edge"; id: string; source: string; target: string };
+type InspectorTab = "Input" | "Output" | "Execution" | "Logs";
+type NavigationItem = {
+  id: string;
+  label: string;
+  icon: typeof HomeIcon;
+  anchor?: string;
+  phase?: string;
+};
 
 const presetOptions: { value: ScopePreset; label: string; detail: string }[] = [
   { value: "p1_core", label: "Priority 1 · Core", detail: "16 P2P & inventory tables" },
@@ -60,75 +109,164 @@ const presetOptions: { value: ScopePreset; label: string; detail: string }[] = [
 
 const initialNodes: WorkflowFlowNode[] = [
   {
+    id: "workflow_start",
+    type: "event",
+    position: { x: 180, y: 0 },
+    data: { label: "Start", status: "not_started" },
+  },
+  {
     id: "validate_scope",
-    type: "workflow",
-    position: { x: 25, y: 120 },
+    type: "task",
+    position: { x: 160, y: 90 },
     data: { label: "Validate sample scope", status: "not_started" },
   },
   {
-    id: "discover_catalog",
-    type: "workflow",
-    position: { x: 330, y: 120 },
-    data: { label: "Discover ERP catalog", status: "not_started" },
+    id: "route_metadata",
+    type: "gateway",
+    position: { x: 190, y: 195 },
+    data: { label: "Use Ice metadata?", status: "not_started" },
+  },
+  {
+    id: "discover_with_ice",
+    type: "agent",
+    position: { x: 5, y: 310 },
+    data: { label: "Discover with Ice enrichment", status: "not_started" },
+  },
+  {
+    id: "discover_without_ice",
+    type: "agent",
+    position: { x: 375, y: 310 },
+    data: { label: "Discover catalog only", status: "not_started" },
   },
   {
     id: "package_workflow",
-    type: "workflow",
-    position: { x: 635, y: 120 },
+    type: "task",
+    position: { x: 160, y: 435 },
     data: { label: "Package scope artifacts", status: "not_started" },
+  },
+  {
+    id: "workflow_end",
+    type: "event",
+    position: { x: 180, y: 545 },
+    data: { label: "Complete", status: "not_started" },
   },
 ];
 
 const initialEdges: Edge[] = [
   {
-    id: "scope-to-catalog",
-    source: "validate_scope",
-    target: "discover_catalog",
+    id: "start-to-scope",
+    source: "workflow_start",
+    target: "validate_scope",
     type: "smoothstep",
-    markerEnd: { type: MarkerType.ArrowClosed, color: "#475569" },
-    style: { stroke: "#475569", strokeWidth: 2 },
   },
   {
-    id: "catalog-to-package",
-    source: "discover_catalog",
+    id: "scope-to-metadata-gateway",
+    source: "validate_scope",
+    target: "route_metadata",
+    type: "smoothstep",
+  },
+  {
+    id: "metadata-on",
+    source: "route_metadata",
+    target: "discover_with_ice",
+    label: "Enrichment on",
+    type: "smoothstep",
+  },
+  {
+    id: "metadata-off",
+    source: "route_metadata",
+    target: "discover_without_ice",
+    label: "Enrichment off",
+    type: "smoothstep",
+  },
+  {
+    id: "ice-catalog-to-package",
+    source: "discover_with_ice",
     target: "package_workflow",
     type: "smoothstep",
-    markerEnd: { type: MarkerType.ArrowClosed, color: "#475569" },
-    style: { stroke: "#475569", strokeWidth: 2 },
+  },
+  {
+    id: "plain-catalog-to-package",
+    source: "discover_without_ice",
+    target: "package_workflow",
+    type: "smoothstep",
+  },
+  {
+    id: "package-to-end",
+    source: "package_workflow",
+    target: "workflow_end",
+    type: "smoothstep",
   },
 ];
 
-function WorkflowTaskNode({ data }: NodeProps<WorkflowFlowNode>) {
+function WorkflowNode({ data, type }: NodeProps<WorkflowFlowNode>) {
   const statusStyles: Record<string, string> = {
     completed: "border-emerald-400/40 bg-emerald-400/[0.08] text-emerald-300",
     running: "border-blue-400/50 bg-blue-400/[0.08] text-blue-200",
     failed: "border-red-400/40 bg-red-400/[0.08] text-red-300",
+    warning: "border-amber-400/40 bg-amber-400/[0.08] text-amber-200",
+    waiting_for_approval: "border-amber-300/60 bg-amber-300/10 text-amber-100",
+    queued: "border-blue-300/30 bg-blue-300/[0.04] text-blue-200",
+    skipped: "border-slate-500/30 bg-slate-500/[0.05] text-slate-500",
+    cancelled: "border-slate-500/30 bg-slate-500/[0.05] text-slate-500",
     not_started: "border-white/10 bg-[#101827] text-slate-400",
   };
   const statusColor: Record<string, string> = {
     completed: "bg-emerald-400",
     running: "bg-blue-400",
     failed: "bg-red-400",
+    warning: "bg-amber-400",
+    waiting_for_approval: "bg-amber-300",
+    queued: "bg-blue-300",
+    skipped: "bg-slate-500",
+    cancelled: "bg-slate-500",
     not_started: "bg-slate-600",
   };
+  const isGateway = type === "gateway";
+  const isEvent = type === "event";
+  const isApproval = type === "approval";
   return (
-    <div className={`relative w-[220px] rounded-xl border px-4 py-3 shadow-xl shadow-black/20 ${statusStyles[data.status] ?? statusStyles.not_started}`}>
+    <div className={`relative flex min-h-14 items-center gap-3 border px-3 py-2.5 shadow-xl shadow-black/20 ${
+      isGateway ? "w-[190px] rotate-0 rounded-lg border-dashed" :
+      isEvent ? "w-[155px] rounded-full" : "w-[220px] rounded-xl"
+    } ${isApproval ? "border-amber-400/40" : ""} ${statusStyles[data.status] ?? statusStyles.not_started}`}>
       <Handle type="target" position={Position.Left} className="!size-2 !border-0 !bg-slate-500" />
-      <div className="flex items-start gap-3">
-        <span className={`mt-1.5 size-2 shrink-0 rounded-full ${statusColor[data.status] ?? statusColor.not_started}`} />
-        <div>
-          <p className="text-xs font-semibold text-slate-100">{data.label}</p>
-          <p className="mt-1 text-[10px] capitalize text-slate-400">{data.status.replaceAll("_", " ")}</p>
-        </div>
+      {isGateway ? <GitBranch size={15} className="shrink-0 text-amber-300" /> :
+        isApproval ? <AlertTriangle size={15} className="shrink-0 text-amber-300" /> :
+          isEvent ? <span className="size-2 shrink-0 rounded-full bg-blue-300" /> :
+            <span className={`size-2 shrink-0 rounded-full ${statusColor[data.status] ?? statusColor.not_started}`} />}
+      <div className="min-w-0">
+        <p className="text-xs font-semibold text-slate-100">{data.label}</p>
+        <p className="mt-1 text-[10px] capitalize text-slate-400">{data.status.replaceAll("_", " ")}</p>
       </div>
       <Handle type="source" position={Position.Right} className="!size-2 !border-0 !bg-slate-500" />
     </div>
   );
 }
 
-const workflowNodeTypes = { workflow: WorkflowTaskNode };
+const workflowNodeTypes = {
+  task: WorkflowNode,
+  agent: WorkflowNode,
+  gateway: WorkflowNode,
+  event: WorkflowNode,
+  approval: WorkflowNode,
+};
+
+const navigationItems: NavigationItem[] = [
+  { id: "overview", label: "Overview", icon: HomeIcon, anchor: "overview" },
+  { id: "scope", label: "Projects & Scope", icon: Boxes, anchor: "projects-scope" },
+  { id: "runs", label: "Workflow Runs", icon: Workflow, anchor: "workflow-runs" },
+  { id: "source", label: "Source Explorer", icon: Table2, anchor: "source-explorer", phase: "Phase 3" },
+  { id: "relationships", label: "Relationships", icon: GitBranch, phase: "Phase 4" },
+  { id: "models", label: "Dimensional Models", icon: Layers3, phase: "Phase 5" },
+  { id: "sql", label: "SQL & Exports", icon: FileCode2, phase: "Phase 7" },
+  { id: "settings", label: "Settings", icon: Settings, phase: "Later" },
+];
+
+const inspectorTabs: InspectorTab[] = ["Input", "Output", "Execution", "Logs"];
 
 export default function Home() {
+  const [activeNavigation, setActiveNavigation] = useState("overview");
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [preset, setPreset] = useState<ScopePreset>("p1_core");
   const [selectedTables, setSelectedTables] = useState<string[]>([]);
@@ -139,12 +277,24 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [runStatus, setRunStatus] = useState<RunStatus | null>(null);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [recentRuns, setRecentRuns] = useState<RunSummary[]>([]);
+  const [selectedBranch, setSelectedBranch] = useState<string | null>(null);
   const [nodes, setNodes] = useState<WorkflowFlowNode[]>(
     initialNodes.map((node) => ({ ...node, data: { ...node.data } })),
   );
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
-  const [artifacts, setArtifacts] = useState<string[]>([]);
+  const [artifacts, setArtifacts] = useState<ArtifactSummary[]>([]);
+  const [artifactRefs, setArtifactRefs] = useState<Record<string, string>>({});
+  const [inspectorSelection, setInspectorSelection] =
+    useState<InspectorSelection | null>(null);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("Input");
+  const [inspectorLoading, setInspectorLoading] = useState(false);
+  const [inspectorError, setInspectorError] = useState<string | null>(null);
+  const [inspectorInput, setInspectorInput] = useState<ArtifactDetail | null>(null);
+  const [inspectorOutput, setInspectorOutput] = useState<ArtifactDetail | null>(null);
   const sourceRef = useRef<EventSource | null>(null);
+  const workflowRef = useRef<HTMLElement | null>(null);
 
   const fetchCatalog = useCallback(async () => {
     try {
@@ -161,22 +311,35 @@ export default function Home() {
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
-    fetch(`${API_BASE_URL}/api/sample-erp/catalog`, { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) {
-          throw new Error(`Catalog request failed (${response.status})`);
+    const fetchDashboardData = async () => {
+      try {
+        const [catalogResponse, projectsResponse, runsResponse] = await Promise.all([
+          fetch(`${API_BASE_URL}/api/sample-erp/catalog`, { signal: controller.signal }),
+          fetch(`${API_BASE_URL}/api/projects`, { signal: controller.signal }),
+          fetch(`${API_BASE_URL}/api/runs?limit=5`, { signal: controller.signal }),
+        ]);
+        if (!catalogResponse.ok || !projectsResponse.ok || !runsResponse.ok) {
+          throw new Error("Unable to load ModelCraft workspace data");
         }
-        return (await response.json()) as Catalog;
-      })
-      .then((result) => {
-        if (active) setCatalog(result);
-      })
-      .catch((reason: Error) => {
-        if (active && reason.name !== "AbortError") setError(reason.message);
-      })
-      .finally(() => {
+        const [catalogData, projectsData, runsData] = await Promise.all([
+          catalogResponse.json() as Promise<Catalog>,
+          projectsResponse.json() as Promise<ProjectSummary[]>,
+          runsResponse.json() as Promise<RunSummary[]>,
+        ]);
+        if (active) {
+          setCatalog(catalogData);
+          setProjects(projectsData);
+          setRecentRuns(runsData);
+        }
+      } catch (reason) {
+        if (active && reason instanceof Error && reason.name !== "AbortError") {
+          setError(reason.message);
+        }
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    };
+    void fetchDashboardData();
     return () => {
       active = false;
       controller.abort();
@@ -185,30 +348,130 @@ export default function Home() {
   }, []);
 
   const selectedTableCount = useMemo(() => {
-    if (preset === "p1_core") return 16;
-    if (preset === "p1_p2") return 35;
-    if (preset === "full") return 47;
+    if (preset === "p1_core") return catalog?.tables.filter((table) => table.priority === 1).length ?? 16;
+    if (preset === "p1_p2") return catalog?.tables.filter((table) => table.priority <= 2).length ?? 35;
+    if (preset === "full") return catalog?.tables.length ?? 47;
     return selectedTables.length;
-  }, [preset, selectedTables.length]);
+  }, [catalog?.tables, preset, selectedTables.length]);
 
   const edges = useMemo(
-    () =>
-      initialEdges.map((edge) => {
+    () => {
+      const selectedEdge = inspectorSelection?.kind === "edge" ? inspectorSelection.id : null;
+      return initialEdges.map((edge) => {
         const source = nodes.find((node) => node.id === edge.source);
         const target = nodes.find((node) => node.id === edge.target);
-        const isCompleted = target?.data.status === "completed";
-        const isActive = source?.data.status === "completed" && !isCompleted;
-        const color = isCompleted ? "#34d399" : isActive ? "#60a5fa" : "#475569";
+        const isConditionalBranch = edge.source === "route_metadata";
+        const selectedBranchEdge =
+          isConditionalBranch &&
+          ((selectedBranch === edge.target) ||
+            (!selectedBranch && target?.data.status === "completed"));
+        const skippedBranch = isConditionalBranch && target?.data.status === "skipped";
+        const isCompleted = target?.data.status === "completed" && !skippedBranch;
+        const isActive =
+          source?.data.status === "completed" &&
+          !isCompleted &&
+          (!isConditionalBranch || selectedBranchEdge);
+        const color = skippedBranch
+          ? "#334155"
+          : isCompleted || selectedBranchEdge
+            ? "#34d399"
+            : isActive
+              ? "#60a5fa"
+              : "#475569";
         return {
           ...edge,
-          animated: isActive,
+          animated: isActive && !isCompleted,
+          selected: selectedEdge === edge.id,
+          labelStyle: { fill: "#94a3b8", fontSize: 10 },
+          labelBgStyle: { fill: "#0b1220", fillOpacity: 0.9 },
           markerEnd: { type: MarkerType.ArrowClosed, color },
-          style: { stroke: color, strokeWidth: 2 },
+          style: {
+            stroke: color,
+            strokeWidth: selectedEdge === edge.id ? 3 : 2,
+            strokeDasharray: skippedBranch ? "5 5" : undefined,
+          },
         };
-      }),
-    [nodes],
+      });
+    },
+    [inspectorSelection, nodes, selectedBranch],
   );
   const nodeTypes = useMemo(() => workflowNodeTypes, []);
+  const flowNodes = useMemo(
+    () =>
+      nodes.map((node) => ({
+        ...node,
+        selected:
+          inspectorSelection?.kind === "node" &&
+          inspectorSelection.id === node.id,
+      })),
+    [inspectorSelection, nodes],
+  );
+
+  const selectedTableRows = useMemo(() => {
+    if (!catalog) return 0;
+    const tables =
+      preset === "custom"
+        ? catalog.tables.filter((table) => selectedTables.includes(table.name))
+        : catalog.tables.filter((table) =>
+            preset === "p1_core"
+              ? table.priority === 1
+              : preset === "p1_p2"
+                ? table.priority <= 2
+                : true,
+          );
+    return tables.reduce((count, table) => count + (table.row_count ?? 0), 0);
+  }, [catalog, preset, selectedTables]);
+
+  const inspectorNodeId =
+    inspectorSelection?.kind === "node"
+      ? inspectorSelection.id
+      : inspectorSelection?.kind === "edge"
+        ? inspectorSelection.source
+        : null;
+  const inspectorNode = nodes.find((node) => node.id === inspectorNodeId);
+  const inspectorOutputId = inspectorNodeId
+    ? artifactRefs[inspectorNodeId]
+    : undefined;
+  const inspectorInputNodeId = inspectorNodeId
+    ? initialEdges.find((edge) => edge.target === inspectorNodeId)?.source
+    : undefined;
+  const inspectorInputId =
+    inspectorSelection?.kind === "edge"
+      ? artifactRefs[inspectorSelection.source]
+      : inspectorInputNodeId
+        ? artifactRefs[inspectorInputNodeId]
+        : undefined;
+
+  useEffect(() => {
+    if (!inspectorSelection) return;
+    let active = true;
+    const controller = new AbortController();
+    const readArtifact = async (id: string | undefined) => {
+      if (!id) return null;
+      const response = await fetch(`${API_BASE_URL}/api/artifacts/${id}`, {
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error(`Could not load artifact (${response.status})`);
+      return (await response.json()) as ArtifactDetail;
+    };
+    Promise.all([readArtifact(inspectorInputId), readArtifact(inspectorOutputId)])
+      .then(([input, output]) => {
+        if (active) {
+          setInspectorInput(input);
+          setInspectorOutput(output);
+        }
+      })
+      .catch((reason: Error) => {
+        if (active && reason.name !== "AbortError") setInspectorError(reason.message);
+      })
+      .finally(() => {
+        if (active) setInspectorLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [inspectorInputId, inspectorOutputId, inspectorSelection]);
 
   async function seedDataset() {
     setBusy(true);
@@ -232,6 +495,9 @@ export default function Home() {
     setError(null);
     setActivity([]);
     setArtifacts([]);
+    setArtifactRefs({});
+    setSelectedBranch(null);
+    setInspectorSelection(null);
     setNodes(initialNodes.map((node) => ({ ...node, data: { ...node.data } })));
     sourceRef.current?.close();
     try {
@@ -267,37 +533,30 @@ export default function Home() {
       }
       setRunId(run.run_id);
       setRunStatus("queued");
+      setActiveNavigation("runs");
+      window.setTimeout(
+        () => workflowRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+        0,
+      );
+      void Promise.all([
+        fetch(`${API_BASE_URL}/api/projects`).then((response) =>
+          response.ok ? (response.json() as Promise<ProjectSummary[]>) : [],
+        ),
+        fetch(`${API_BASE_URL}/api/runs?limit=5`).then((response) =>
+          response.ok ? (response.json() as Promise<RunSummary[]>) : [],
+        ),
+      ]).then(([projectData, runData]) => {
+        setProjects(projectData);
+        setRecentRuns(runData);
+      });
       const eventSource = new EventSource(`${API_BASE_URL}${run.events_url}`);
       sourceRef.current = eventSource;
       eventSource.onmessage = (message) => {
         const event = JSON.parse(message.data) as ActivityEvent & {
           event_id: number;
+          created_at?: string;
         };
-        setActivity((current) => [...current.slice(-29), event]);
-        if (event.type === "node_status") {
-          const nodeId = String(event.payload.node_id);
-          const status = String(event.payload.status);
-          setNodes((current) =>
-            current.map((node) =>
-              node.id === nodeId
-                ? { ...node, data: { ...node.data, status } }
-                : node,
-            ),
-          );
-        }
-        if (event.type === "artifact_created") {
-          setArtifacts((current) => [
-            ...current,
-            String(event.payload.name ?? "artifact"),
-          ]);
-        }
-        if (event.type === "run_status") {
-          const status = String(event.payload.status) as RunStatus;
-          setRunStatus(status);
-          if (status === "completed" || status === "failed") {
-            window.setTimeout(() => eventSource.close(), 200);
-          }
-        }
+        applyWorkflowEvent(event);
       };
       eventSource.onerror = () => {
         if (eventSource.readyState === EventSource.CLOSED) {
@@ -311,6 +570,174 @@ export default function Home() {
     }
   }
 
+  function navigateTo(item: NavigationItem) {
+    if (!item.anchor) return;
+    setActiveNavigation(item.id);
+    document.getElementById(item.anchor)?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  }
+
+  function applyWorkflowEvent(event: ActivityEvent) {
+    setActivity((current) => [...current, event]);
+    if (event.type === "node_status") {
+      const nodeId = String(event.payload.node_id);
+      const status = String(event.payload.status);
+      const artifactId =
+        typeof event.payload.artifact_id === "string"
+          ? event.payload.artifact_id
+          : undefined;
+      if (artifactId) {
+        setArtifactRefs((current) => ({ ...current, [nodeId]: artifactId }));
+      }
+      setNodes((current) =>
+        current.map((node) =>
+          node.id === nodeId
+            ? { ...node, data: { ...node.data, status } }
+            : node,
+        ),
+      );
+    }
+    if (event.type === "artifact_created") {
+      const artifact = {
+        id: String(event.payload.artifact_id),
+        name: String(event.payload.name ?? "artifact"),
+        producer_node: String(event.payload.producer_node ?? ""),
+        version: Number(event.payload.version ?? 1),
+      };
+      setArtifacts((current) => [...current, artifact]);
+      if (artifact.producer_node) {
+        setArtifactRefs((current) => ({
+          ...current,
+          [artifact.producer_node]: artifact.id,
+        }));
+      }
+    }
+    if (event.type === "branch_selected") {
+      setSelectedBranch(String(event.payload.selected_node));
+    }
+    if (event.type === "run_status") {
+      const status = String(event.payload.status) as RunStatus;
+      setRunStatus(status);
+      if (status === "completed" || status === "failed") {
+        window.setTimeout(() => sourceRef.current?.close(), 200);
+      }
+    }
+  }
+
+  async function loadRun(run: RunSummary) {
+    sourceRef.current?.close();
+    setRunId(run.id);
+    setRunStatus(run.status);
+    setPreset(run.scope.preset);
+    setSelectedTables(run.scope.selected_tables ?? []);
+    setUseIceMetadata(run.scope.use_ice_metadata);
+    setInspectorSelection(null);
+    setActivity([]);
+    setArtifacts([]);
+    setArtifactRefs({});
+    setSelectedBranch(null);
+    setError(null);
+    setNodes(initialNodes.map((node) => ({ ...node, data: { ...node.data } })));
+    setActiveNavigation("runs");
+    window.setTimeout(
+      () => workflowRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      0,
+    );
+
+    try {
+      const [workflowResponse, artifactsResponse] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/runs/${run.id}/workflow`),
+        fetch(`${API_BASE_URL}/api/runs/${run.id}/artifacts`),
+      ]);
+      if (!workflowResponse.ok || !artifactsResponse.ok) {
+        throw new Error("Unable to load persisted workflow run");
+      }
+      const workflow = (await workflowResponse.json()) as {
+        nodes: Array<{ id: string; status: string }>;
+      };
+      const runArtifacts = (await artifactsResponse.json()) as ArtifactSummary[];
+      setNodes((current) =>
+        current.map((node) => ({
+          ...node,
+          data: {
+            ...node.data,
+            status:
+              workflow.nodes.find((item) => item.id === node.id)?.status ??
+              "not_started",
+          },
+        })),
+      );
+      setArtifacts(runArtifacts);
+      setArtifactRefs(
+        Object.fromEntries(
+          runArtifacts.map((artifact) => [artifact.producer_node, artifact.id]),
+        ),
+      );
+
+      if (run.status === "completed" || run.status === "failed") {
+        const eventsResponse = await fetch(
+          `${API_BASE_URL}/api/runs/${run.id}/events`,
+        );
+        if (!eventsResponse.ok) {
+          throw new Error("Unable to load workflow event history");
+        }
+        const eventText = await eventsResponse.text();
+        const events = [...eventText.matchAll(/^data: (.+)$/gm)].map(
+          (match) => JSON.parse(match[1]) as ActivityEvent,
+        );
+        setActivity(events);
+        const branch = events.find((event) => event.type === "branch_selected");
+        if (branch) setSelectedBranch(String(branch.payload.selected_node));
+      } else {
+        setArtifacts([]);
+        setArtifactRefs({});
+        const eventSource = new EventSource(
+          `${API_BASE_URL}/api/runs/${run.id}/events`,
+        );
+        sourceRef.current = eventSource;
+        eventSource.onmessage = (message) => {
+          applyWorkflowEvent(JSON.parse(message.data) as ActivityEvent);
+        };
+        eventSource.onerror = () => {
+          if (eventSource.readyState === EventSource.CLOSED) {
+            setError("Workflow event stream disconnected.");
+          }
+        };
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not load workflow run");
+    }
+  }
+
+  function selectWorkflowNode(node: WorkflowFlowNode) {
+    setInspectorTab("Input");
+    setInspectorError(null);
+    setInspectorLoading(true);
+    setInspectorInput(null);
+    setInspectorOutput(null);
+    setInspectorSelection({
+      kind: "node",
+      id: node.id,
+      label: node.data.label,
+    });
+  }
+
+  function selectWorkflowEdge(edge: Edge) {
+    setInspectorTab("Input");
+    setInspectorError(null);
+    setInspectorLoading(true);
+    setInspectorInput(null);
+    setInspectorOutput(null);
+    setInspectorSelection({
+      kind: "edge",
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
+    });
+  }
+
   const totalRows = catalog?.tables.reduce(
     (total, table) => total + (table.row_count ?? 0),
     0,
@@ -318,19 +745,64 @@ export default function Home() {
 
   return (
     <main className="min-h-screen bg-[#090e1a] text-slate-100">
-      <div className="mx-auto max-w-[1440px] px-5 py-6 sm:px-8">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-6">
-          <div className="flex items-center gap-3">
-            <div className="flex size-10 items-center justify-center rounded-xl border border-blue-400/20 bg-blue-400/10 text-blue-300">
-              <Boxes size={20} />
+      <div className="mx-auto flex min-h-screen max-w-[1680px]">
+        <aside className="sticky top-0 hidden h-screen w-[238px] shrink-0 border-r border-white/10 bg-[#0c1320] px-4 py-6 lg:flex lg:flex-col">
+          <div className="flex items-center gap-3 px-2">
+            <div className="flex size-9 items-center justify-center rounded-xl border border-blue-400/20 bg-blue-400/10 text-blue-300">
+              <Boxes size={18} />
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-blue-300">
-                ModelCraft
-              </p>
-              <h1 className="mt-1 text-lg font-semibold sm:text-xl">
-                Agentic Data Model Architect
-              </h1>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-blue-300">ModelCraft</p>
+              <p className="mt-1 text-[11px] text-slate-500">Data Model Architect</p>
+            </div>
+          </div>
+          <p className="mb-2 mt-9 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-600">
+            Workspace
+          </p>
+          <nav aria-label="Main navigation" className="space-y-1">
+            {navigationItems.map((item) => {
+              const Icon = item.icon;
+              const isAvailable = Boolean(item.anchor);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={!isAvailable}
+                  onClick={() => navigateTo(item)}
+                  aria-current={activeNavigation === item.id ? "page" : undefined}
+                  title={item.phase ? `Planned for ${item.phase}` : item.label}
+                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs transition ${
+                    activeNavigation === item.id
+                      ? "bg-blue-400/10 font-medium text-blue-200"
+                      : isAvailable
+                        ? "text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
+                        : "cursor-not-allowed text-slate-600"
+                  }`}
+                >
+                  <Icon size={15} />
+                  <span className="flex-1">{item.label}</span>
+                  {item.phase && <span className="text-[9px] text-slate-600">{item.phase}</span>}
+                </button>
+              );
+            })}
+          </nav>
+          <div className="mt-auto rounded-xl border border-white/10 bg-[#101827] p-3">
+            <p className="flex items-center gap-2 text-[10px] font-medium text-emerald-300">
+              <span className="size-1.5 rounded-full bg-emerald-400" />
+              Local demo workspace
+            </p>
+            <p className="mt-2 text-[10px] leading-4 text-slate-500">
+              Synthetic Epicor-style data. No live ERP connection.
+            </p>
+          </div>
+        </aside>
+
+        <div className="min-w-0 flex-1 px-5 py-6 sm:px-8">
+        <header className="sticky top-0 z-20 -mx-5 flex flex-wrap items-center justify-between gap-4 border-b border-white/10 bg-[#090e1a]/95 px-5 pb-5 pt-1 backdrop-blur sm:-mx-8 sm:px-8">
+          <div className="flex items-center gap-3">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">Workspace / Sample ERP</p>
+              <h1 className="mt-1 text-lg font-semibold sm:text-xl">Agentic Data Model Architect</h1>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -352,7 +824,102 @@ export default function Home() {
           </div>
         </header>
 
-        <div className="mt-7 grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(390px,0.85fr)]">
+        <section id="overview" className="scroll-mt-24 pt-7">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Overview</p>
+              <h2 className="mt-2 text-2xl font-semibold">Procurement data workspace</h2>
+              <p className="mt-2 text-sm text-slate-400">
+                Inspect the sample ERP catalog and launch an observable discovery workflow.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => navigateTo(navigationItems[1])}
+                className="rounded-lg border border-white/10 px-3 py-2.5 text-xs font-medium text-slate-300 transition hover:bg-white/5"
+              >
+                Configure sample scope
+              </button>
+              <button
+                type="button"
+                disabled={!catalog?.seeded || busy}
+                onClick={() => void startRun()}
+                className="inline-flex items-center gap-2 rounded-lg bg-blue-500 px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-400 disabled:opacity-50"
+              >
+                <Play size={14} />
+                Launch P1 Core demo
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {[
+              { label: "Sample tables", value: catalog?.seeded ? `${catalog.erp_table_count} + ${catalog.ice_table_count}` : "Not seeded", detail: "Erp + Ice schemas", icon: Database },
+              { label: "Sample rows", value: catalog?.seeded ? (totalRows ?? 0).toLocaleString() : "—", detail: "Read from embedded DuckDB", icon: Table2 },
+              { label: "Selected scope", value: `${selectedTableCount} tables`, detail: `${selectedTableRows.toLocaleString()} rows at current scope`, icon: Search },
+              { label: "Recent runs", value: String(recentRuns.length), detail: recentRuns[0] ? `Latest: ${recentRuns[0].status}` : "No runs yet", icon: Activity },
+            ].map((metric) => {
+              const Icon = metric.icon;
+              return (
+                <div key={metric.label} className="rounded-xl border border-white/10 bg-[#101827] p-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs text-slate-500">{metric.label}</p>
+                    <Icon size={15} className="text-blue-300" />
+                  </div>
+                  <p className="mt-3 text-xl font-semibold text-slate-100">{metric.value}</p>
+                  <p className="mt-1 text-[10px] text-slate-500">{metric.detail}</p>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="mt-5 grid gap-4 xl:grid-cols-[1fr_1fr]">
+            <div className="rounded-xl border border-white/10 bg-[#101827] p-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-semibold">Recent projects</h3>
+                  <p className="mt-1 text-[10px] text-slate-500">Persisted in the application metadata store</p>
+                </div>
+                <button type="button" onClick={() => navigateTo(navigationItems[1])} className="text-[10px] text-blue-300 hover:text-blue-200">Manage scope</button>
+              </div>
+              <div className="mt-3 space-y-2">
+                {projects.slice(0, 3).map((project) => (
+                  <div key={project.id} className="flex items-center justify-between rounded-lg bg-[#0b1220] px-3 py-2">
+                    <span className="truncate text-xs text-slate-300">{project.name}</span>
+                    <span className="ml-3 text-[10px] text-slate-600">{new Date(project.created_at).toLocaleDateString()}</span>
+                  </div>
+                ))}
+                {projects.length === 0 && <p className="py-2 text-xs text-slate-600">Projects appear here after you start a run.</p>}
+              </div>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-[#101827] p-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-semibold">Recent workflow runs</h3>
+                  <p className="mt-1 text-[10px] text-slate-500">Current run state from persisted backend records</p>
+                </div>
+                <button type="button" onClick={() => navigateTo(navigationItems[2])} className="text-[10px] text-blue-300 hover:text-blue-200">View workflow</button>
+              </div>
+              <div className="mt-3 space-y-2">
+                {recentRuns.slice(0, 3).map((run) => (
+                  <button
+                    type="button"
+                    key={run.id}
+                    onClick={() => void loadRun(run)}
+                    className="flex w-full items-center justify-between rounded-lg bg-[#0b1220] px-3 py-2 text-left"
+                  >
+                    <span className="truncate font-mono text-[10px] text-slate-400">{run.id}</span>
+                    <span className={`ml-3 text-[10px] capitalize ${run.status === "completed" ? "text-emerald-300" : run.status === "failed" ? "text-red-300" : "text-blue-300"}`}>{run.status}</span>
+                  </button>
+                ))}
+                {recentRuns.length === 0 && <p className="py-2 text-xs text-slate-600">No workflow runs yet.</p>}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div id="projects-scope" className="mt-7 scroll-mt-24 grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(390px,0.85fr)]">
           <section className="space-y-6">
             <div className="rounded-2xl border border-white/10 bg-[#101827] p-5 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
@@ -442,7 +1009,7 @@ export default function Home() {
               <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-5">
                 <p className="text-xs text-slate-500">
                   Scope: <span className="text-slate-300">{selectedTableCount} Erp tables</span>
-                  {catalog?.seeded && <> · {totalRows?.toLocaleString()} sample rows</>}
+                  {catalog?.seeded && <> · {selectedTableRows.toLocaleString()} sample rows</>}
                 </p>
                 <div className="flex gap-2">
                   <button
@@ -471,7 +1038,7 @@ export default function Home() {
               )}
             </div>
 
-            <div className="rounded-2xl border border-white/10 bg-[#101827] p-5 sm:p-6">
+            <div id="source-explorer" className="scroll-mt-24 rounded-2xl border border-white/10 bg-[#101827] p-5 sm:p-6">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
@@ -519,7 +1086,7 @@ export default function Home() {
             </div>
           </section>
 
-          <aside className="space-y-6">
+          <aside id="workflow-runs" ref={workflowRef} className="scroll-mt-24 space-y-6">
             <div className="rounded-2xl border border-white/10 bg-[#101827] p-5 sm:p-6">
               <div className="flex items-center justify-between">
                 <div>
@@ -536,12 +1103,16 @@ export default function Home() {
               </div>
               <div className="workflow-canvas mt-4 h-[330px] overflow-hidden rounded-xl border border-white/10 bg-[#0b1220]">
                 <ReactFlow
-                  nodes={nodes}
+                  nodes={flowNodes}
                   edges={edges}
                   nodeTypes={nodeTypes}
                   fitView
                   fitViewOptions={{ padding: 0.18 }}
                   nodesConnectable={false}
+                  nodesDraggable={false}
+                  onNodeClick={(_, node) => selectWorkflowNode(node)}
+                  onEdgeClick={(_, edge) => selectWorkflowEdge(edge)}
+                  onPaneClick={() => setInspectorSelection(null)}
                 >
                   <Background color="#253247" gap={20} size={1} />
                   <Controls position="bottom-left" />
@@ -555,6 +1126,8 @@ export default function Home() {
                         ? "#34d399"
                         : status === "running"
                           ? "#60a5fa"
+                          : status === "waiting_for_approval" || status === "warning"
+                            ? "#fbbf24"
                           : status === "failed"
                             ? "#f87171"
                             : "#475569";
@@ -565,8 +1138,10 @@ export default function Home() {
               </div>
               <div className="mt-3 flex flex-wrap gap-4 text-[10px] text-slate-500">
                 <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-slate-600" />Not started</span>
-                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-blue-400" />Running / handoff</span>
+                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-blue-400" />Running</span>
                 <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-emerald-400" />Completed</span>
+                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-amber-400" />Warning / approval</span>
+                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-red-400" />Failed</span>
               </div>
               {runStatus && (
                 <div className="mt-5 flex items-center justify-between border-t border-white/10 pt-4 text-xs">
@@ -583,11 +1158,19 @@ export default function Home() {
                     Persisted artifacts
                   </p>
                   <div className="space-y-2">
-                    {artifacts.map((artifact, index) => (
-                      <p key={`${artifact}-${index}`} className="flex items-center gap-2 font-mono text-xs text-slate-300">
+                    {artifacts.map((artifact) => (
+                      <button
+                        key={artifact.id}
+                        type="button"
+                        onClick={() => {
+                          const producer = nodes.find((node) => node.id === artifact.producer_node);
+                          if (producer) selectWorkflowNode(producer);
+                        }}
+                        className="flex items-center gap-2 font-mono text-xs text-slate-300 hover:text-blue-200"
+                      >
                         <ScrollText size={13} className="text-blue-300" />
-                        {artifact}
-                      </p>
+                        {artifact.name}
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -625,6 +1208,207 @@ export default function Home() {
           </aside>
         </div>
       </div>
+      </div>
+      {inspectorSelection && (
+        <aside
+          aria-label="Agent inspector"
+          className="fixed bottom-4 right-4 top-4 z-40 flex w-[min(460px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0d1523] shadow-2xl shadow-black/60"
+        >
+          <div className="flex items-start justify-between border-b border-white/10 px-5 py-4">
+            <div className="min-w-0">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-blue-300">
+                {inspectorSelection.kind === "node" ? "Agent / task inspector" : "Artifact handoff"}
+              </p>
+              <h2 className="mt-1 truncate text-sm font-semibold text-slate-100">
+                {inspectorSelection.kind === "node"
+                  ? inspectorNode?.data.label ?? inspectorSelection.label
+                  : `${nodes.find((node) => node.id === inspectorSelection.source)?.data.label ?? inspectorSelection.source} → ${nodes.find((node) => node.id === inspectorSelection.target)?.data.label ?? inspectorSelection.target}`}
+              </h2>
+              <p className="mt-1 text-[10px] text-slate-500">
+                {inspectorSelection.kind === "node"
+                  ? `Node ID: ${inspectorSelection.id}`
+                  : `Edge ID: ${inspectorSelection.id}`}
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Close agent inspector"
+              onClick={() => setInspectorSelection(null)}
+              className="rounded-lg p-2 text-slate-400 hover:bg-white/5 hover:text-white"
+            >
+              <PanelRightClose size={16} />
+            </button>
+          </div>
+          <div role="tablist" aria-label="Inspector details" className="grid grid-cols-4 border-b border-white/10 px-3">
+            {inspectorTabs.map((tab) => (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={inspectorTab === tab}
+                key={tab}
+                onClick={() => setInspectorTab(tab)}
+                className={`border-b-2 px-2 py-3 text-[11px] transition ${
+                  inspectorTab === tab
+                    ? "border-blue-400 text-blue-200"
+                    : "border-transparent text-slate-500 hover:text-slate-300"
+                }`}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto p-5">
+            {inspectorError && (
+              <p role="alert" className="mb-3 flex items-center gap-2 text-xs text-red-300">
+                <CircleAlert size={14} /> {inspectorError}
+              </p>
+            )}
+            {inspectorTab === "Input" && (
+              <div className="space-y-4">
+                {inspectorNodeId === "workflow_start" || inspectorNodeId === "validate_scope" ? (
+                  <div>
+                    <p className="mb-2 text-xs font-medium text-slate-300">Run configuration</p>
+                    <pre className="overflow-auto rounded-lg border border-white/10 bg-[#080e18] p-3 text-[10px] leading-5 text-slate-400">
+                      {JSON.stringify({
+                        run_id: runId,
+                        scope_preset: preset,
+                        selected_tables: preset === "custom" ? selectedTables : `${selectedTableCount} ERP tables`,
+                        use_ice_metadata: useIceMetadata,
+                      }, null, 2)}
+                    </pre>
+                  </div>
+                ) : inspectorInput ? (
+                  <ArtifactPanel title="Upstream artifact" artifact={inspectorInput} />
+                ) : (
+                  <p className="rounded-lg border border-dashed border-white/10 p-4 text-xs leading-5 text-slate-500">
+                    {inspectorLoading ? "Loading upstream artifact…" : "No persisted upstream artifact is available for this node yet."}
+                  </p>
+                )}
+                {inspectorSelection.kind === "edge" && (
+                  <div className="rounded-lg border border-blue-400/20 bg-blue-400/[0.04] p-3">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">Handoff contract</p>
+                    <p className="mt-2 text-xs leading-5 text-slate-400">
+                      This edge carries the persisted output artifact from its source node to its target node. Select Output to inspect the exact artifact payload.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+            {inspectorTab === "Output" && (
+              inspectorOutput ? (
+                <div>
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-medium text-slate-200">{inspectorOutput.name}</p>
+                      <p className="mt-1 text-[10px] text-slate-500">
+                        v{inspectorOutput.version} · {inspectorOutput.producer_node}
+                      </p>
+                    </div>
+                    <a
+                      href={`${API_BASE_URL}/api/artifacts/${inspectorOutput.id}/download`}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-white/10 px-2 py-1.5 text-[10px] text-slate-300 hover:bg-white/5"
+                    >
+                      <Download size={12} /> Download
+                    </a>
+                  </div>
+                  <p className="mb-2 text-[10px] text-slate-600">Artifact ID: {inspectorOutput.id}</p>
+                  <pre className="max-h-[65vh] overflow-auto rounded-lg border border-white/10 bg-[#080e18] p-3 text-[10px] leading-5 text-slate-300">
+                    {JSON.stringify(inspectorOutput.content, null, 2)}
+                  </pre>
+                </div>
+              ) : (
+                <p className="rounded-lg border border-dashed border-white/10 p-4 text-xs leading-5 text-slate-500">
+                  {inspectorLoading ? "Loading persisted output…" : "This node has not produced an artifact in the current run."}
+                </p>
+              )
+            )}
+            {inspectorTab === "Execution" && (
+              <div className="space-y-4">
+                <div className="rounded-lg border border-white/10 bg-[#101827] p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Purpose</p>
+                  <p className="mt-2 text-xs leading-5 text-slate-300">
+                    {inspectorSelection.kind === "node"
+                      ? inspectorNode?.data.label
+                      : "Pass the source node's versioned artifact to the downstream workflow node."}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-white/10 bg-[#101827] p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Current execution state</p>
+                  <p className="mt-2 text-xs capitalize text-slate-300">
+                    {inspectorNode?.data.status.replaceAll("_", " ") ?? "No node state"}
+                  </p>
+                  <p className="mt-2 text-[10px] leading-5 text-slate-500">
+                    This phase validates the selected scope and reads DuckDB catalog metadata. Table profiling SQL, key evidence, and model validation are added in later phases.
+                  </p>
+                </div>
+                {inspectorOutput && (
+                  <div className="rounded-lg border border-white/10 bg-[#101827] p-3">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Artifact provenance</p>
+                    <p className="mt-2 text-[10px] leading-5 text-slate-400">
+                      Produced by {inspectorOutput.producer_node} · version {inspectorOutput.version} · {new Date(inspectorOutput.created_at).toLocaleString()}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+            {inspectorTab === "Logs" && (
+              <div className="space-y-2">
+                {activity
+                  .filter((event) => {
+                    if (inspectorSelection.kind === "edge") {
+                      return event.payload.node_id === inspectorSelection.source ||
+                        event.payload.node_id === inspectorSelection.target ||
+                        event.payload.selected_node === inspectorSelection.target;
+                    }
+                    return event.payload.node_id === inspectorSelection.id ||
+                      event.payload.gateway_node === inspectorSelection.id;
+                  })
+                  .slice()
+                  .reverse()
+                  .map((event, index) => (
+                    <div key={`${event.event_id ?? index}-${event.type}`} className="rounded-lg border border-white/[0.06] bg-[#101827] p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">{event.type.replaceAll("_", " ")}</p>
+                        <time className="text-[9px] text-slate-600">
+                          {event.created_at ? new Date(event.created_at).toLocaleTimeString() : "—"}
+                        </time>
+                      </div>
+                      <pre className="mt-2 whitespace-pre-wrap break-words text-[10px] leading-4 text-slate-400">
+                        {JSON.stringify(event.payload, null, 2)}
+                      </pre>
+                    </div>
+                  ))}
+                {activity.length === 0 && (
+                  <p className="rounded-lg border border-dashed border-white/10 p-4 text-xs text-slate-500">No workflow events recorded yet.</p>
+                )}
+              </div>
+            )}
+          </div>
+        </aside>
+      )}
     </main>
+  );
+}
+
+function ArtifactPanel({
+  title,
+  artifact,
+}: {
+  title: string;
+  artifact: ArtifactDetail;
+}) {
+  return (
+    <div>
+      <p className="mb-2 text-xs font-medium text-slate-300">{title}</p>
+      <div className="rounded-lg border border-white/10 bg-[#101827] p-3">
+        <p className="text-[10px] font-medium text-slate-200">{artifact.name}</p>
+        <p className="mt-1 text-[10px] text-slate-500">
+          v{artifact.version} · {artifact.producer_node}
+        </p>
+        <pre className="mt-3 max-h-[45vh] overflow-auto rounded-md bg-[#080e18] p-3 text-[10px] leading-5 text-slate-300">
+          {JSON.stringify(artifact.content, null, 2)}
+        </pre>
+      </div>
+    </div>
   );
 }

@@ -7,7 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 import duckdb
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import select
 
@@ -242,6 +242,15 @@ async def get_run(run_id: str) -> dict[str, Any]:
         if run is None:
             raise HTTPException(status_code=404, detail="Workflow run not found")
         return _run_dict(run)
+
+
+@router.get("/runs")
+async def list_runs(limit: int = Query(default=5, ge=1, le=50)) -> list[dict[str, Any]]:
+    with SessionLocal() as session:
+        runs = session.scalars(
+            select(WorkflowRun).order_by(WorkflowRun.created_at.desc()).limit(limit)
+        ).all()
+        return [_run_dict(run) for run in runs]
 
 
 @router.get("/runs/{run_id}/workflow")

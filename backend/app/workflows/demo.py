@@ -19,20 +19,55 @@ from app.sample_erp.seed import read_table_metadata
 from app.schemas.api import ProjectScope, table_names_for_scope
 
 WORKFLOW_NODES = (
+    {"id": "workflow_start", "label": "Start", "type": "event"},
     {"id": "validate_scope", "label": "Validate Sample Scope", "type": "task"},
-    {"id": "discover_catalog", "label": "Discover ERP Catalog", "type": "agent"},
+    {"id": "route_metadata", "label": "Use Ice metadata?", "type": "gateway"},
+    {
+        "id": "discover_with_ice",
+        "label": "Discover with Ice enrichment",
+        "type": "agent",
+    },
+    {"id": "discover_without_ice", "label": "Discover catalog only", "type": "agent"},
     {"id": "package_workflow", "label": "Package Scope Artifacts", "type": "task"},
+    {"id": "workflow_end", "label": "Complete", "type": "event"},
 )
 WORKFLOW_EDGES = (
     {
-        "id": "scope-to-catalog",
-        "source": "validate_scope",
-        "target": "discover_catalog",
+        "id": "start-to-scope",
+        "source": "workflow_start",
+        "target": "validate_scope",
     },
     {
-        "id": "catalog-to-package",
-        "source": "discover_catalog",
+        "id": "scope-to-metadata-gateway",
+        "source": "validate_scope",
+        "target": "route_metadata",
+    },
+    {
+        "id": "metadata-on",
+        "source": "route_metadata",
+        "target": "discover_with_ice",
+        "label": "Enrichment on",
+    },
+    {
+        "id": "metadata-off",
+        "source": "route_metadata",
+        "target": "discover_without_ice",
+        "label": "Enrichment off",
+    },
+    {
+        "id": "ice-catalog-to-package",
+        "source": "discover_with_ice",
         "target": "package_workflow",
+    },
+    {
+        "id": "plain-catalog-to-package",
+        "source": "discover_without_ice",
+        "target": "package_workflow",
+    },
+    {
+        "id": "package-to-end",
+        "source": "package_workflow",
+        "target": "workflow_end",
     },
 )
 
@@ -44,6 +79,7 @@ class DemoState(TypedDict, total=False):
     table_names: list[str]
     catalog_artifact_id: str
     manifest_artifact_id: str
+    metadata_path: str
 
 
 def _emit_event(run_id: str, event_type: str, payload: dict[str, Any]) -> None:
@@ -115,7 +151,10 @@ def _node(
             artifact_id=artifact_id,
             summary=output["summary"],
         )
-        return {**state_patch, f"{node_id}_artifact_id": artifact_id}
+        result = {**state_patch, f"{node_id}_artifact_id": artifact_id}
+        if output["name"] == "metadata_catalog.json":
+            result["catalog_artifact_id"] = artifact_id
+        return result
     except (
         RuntimeError,
         ValueError,
@@ -150,12 +189,13 @@ def _validate_scope(state: DemoState) -> tuple[dict[str, Any], dict[str, Any]]:
     return output, {}
 
 
-def _discover_catalog(state: DemoState) -> tuple[dict[str, Any], dict[str, Any]]:
-    scope = ProjectScope.model_validate(state["scope"])
+def _discover_catalog(
+    state: DemoState, include_ice_metadata: bool
+) -> tuple[dict[str, Any], dict[str, Any]]:
     catalog = read_table_metadata(
         settings.duckdb_sample_path,
         state["table_names"],
-        scope.use_ice_metadata,
+        include_ice_metadata,
     )
     output = {
         "name": "metadata_catalog.json",
@@ -163,13 +203,56 @@ def _discover_catalog(state: DemoState) -> tuple[dict[str, Any], dict[str, Any]]
             f"Read catalog metadata for {len(catalog['tables'])} tables"
             + (
                 " with Ice enrichment."
-                if scope.use_ice_metadata
+                if include_ice_metadata
                 else " without Ice enrichment."
             )
         ),
         "content": catalog,
     }
-    return output, {"catalog_table_count": len(catalog["tables"])}
+    return output, {
+        "catalog_table_count": len(catalog["tables"]),
+    }
+
+
+def _mark_workflow_event(state: DemoState, node_id: str) -> dict[str, Any]:
+    run_id = state["run_id"]
+    _mark_node(run_id, node_id, "running")
+    _mark_node(run_id, node_id, "completed")
+    return {}
+
+
+def _route_metadata(state: DemoState) -> dict[str, Any]:
+    run_id = state["run_id"]
+    scope = ProjectScope.model_validate(state["scope"])
+    selected_node = (
+        "discover_with_ice" if scope.use_ice_metadata else "discover_without_ice"
+    )
+    skipped_node = (
+        "discover_without_ice" if scope.use_ice_metadata else "discover_with_ice"
+    )
+    _mark_node(run_id, "route_metadata", "running")
+    _mark_node(
+        run_id,
+        "route_metadata",
+        "completed",
+        selected_path=selected_node,
+    )
+    _emit_event(
+        run_id,
+        "branch_selected",
+        {
+            "gateway_node": "route_metadata",
+            "selected_node": selected_node,
+            "skipped_node": skipped_node,
+        },
+    )
+    _mark_node(
+        run_id,
+        skipped_node,
+        "skipped",
+        reason="The selected project scope chose the alternative metadata path.",
+    )
+    return {"metadata_path": "with_ice" if scope.use_ice_metadata else "without_ice"}
 
 
 def _package_workflow(state: DemoState) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -180,7 +263,11 @@ def _package_workflow(state: DemoState) -> tuple[dict[str, Any], dict[str, Any]]
         "project_id": state["project_id"],
         "nodes": list(WORKFLOW_NODES),
         "edges": list(WORKFLOW_EDGES),
-        "artifacts_available": ["scope_validation.json", "metadata_catalog.json"],
+        "artifacts_available": [
+            "scope_validation.json",
+            "metadata_catalog.json",
+            "workflow_manifest.json",
+        ],
         "execution_mode": "local_duckdb_sample",
         "generated_tsql_executed": False,
     }
@@ -195,21 +282,53 @@ def _package_workflow(state: DemoState) -> tuple[dict[str, Any], dict[str, Any]]
 def create_demo_graph(checkpointer: AsyncSqliteSaver):
     graph = StateGraph(DemoState)
     graph.add_node(
+        "workflow_start",
+        lambda state: _mark_workflow_event(state, "workflow_start"),
+    )
+    graph.add_node(
         "validate_scope",
         lambda state: _node(state, "validate_scope", _validate_scope),
     )
+    graph.add_node("route_metadata", _route_metadata)
     graph.add_node(
-        "discover_catalog",
-        lambda state: _node(state, "discover_catalog", _discover_catalog),
+        "discover_with_ice",
+        lambda state: _node(
+            state,
+            "discover_with_ice",
+            lambda node_state: _discover_catalog(node_state, True),
+        ),
+    )
+    graph.add_node(
+        "discover_without_ice",
+        lambda state: _node(
+            state,
+            "discover_without_ice",
+            lambda node_state: _discover_catalog(node_state, False),
+        ),
     )
     graph.add_node(
         "package_workflow",
         lambda state: _node(state, "package_workflow", _package_workflow),
     )
-    graph.add_edge(START, "validate_scope")
-    graph.add_edge("validate_scope", "discover_catalog")
-    graph.add_edge("discover_catalog", "package_workflow")
-    graph.add_edge("package_workflow", END)
+    graph.add_node(
+        "workflow_end",
+        lambda state: _mark_workflow_event(state, "workflow_end"),
+    )
+    graph.add_edge(START, "workflow_start")
+    graph.add_edge("workflow_start", "validate_scope")
+    graph.add_edge("validate_scope", "route_metadata")
+    graph.add_conditional_edges(
+        "route_metadata",
+        lambda state: state["metadata_path"],
+        {
+            "with_ice": "discover_with_ice",
+            "without_ice": "discover_without_ice",
+        },
+    )
+    graph.add_edge("discover_with_ice", "package_workflow")
+    graph.add_edge("discover_without_ice", "package_workflow")
+    graph.add_edge("package_workflow", "workflow_end")
+    graph.add_edge("workflow_end", END)
     return graph.compile(checkpointer=checkpointer)
 
 

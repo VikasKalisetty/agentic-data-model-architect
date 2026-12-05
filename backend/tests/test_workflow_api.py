@@ -1,13 +1,17 @@
 import json
 import time
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import settings
 from app.main import app
 
 
-def test_seed_scope_workflow_and_sse_artifacts(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize("use_ice_metadata", [True, False])
+def test_seed_scope_workflow_and_sse_artifacts(
+    tmp_path, monkeypatch, use_ice_metadata: bool
+) -> None:
     monkeypatch.setattr(
         settings,
         "duckdb_sample_path",
@@ -27,7 +31,10 @@ def test_seed_scope_workflow_and_sse_artifacts(tmp_path, monkeypatch) -> None:
             "/api/projects",
             json={
                 "name": "Phase 2 integration",
-                "scope": {"preset": "p1_core", "use_ice_metadata": True},
+                "scope": {
+                    "preset": "p1_core",
+                    "use_ice_metadata": use_ice_metadata,
+                },
             },
         )
         assert project.status_code == 201
@@ -46,12 +53,24 @@ def test_seed_scope_workflow_and_sse_artifacts(tmp_path, monkeypatch) -> None:
             run = client.get(f"/api/runs/{run_id}").json()
 
         assert run["status"] == "completed", run.get("error")
+        recent_runs = client.get("/api/runs?limit=5")
+        assert recent_runs.status_code == 200
+        assert any(item["id"] == run_id for item in recent_runs.json())
         workflow = client.get(f"/api/runs/{run_id}/workflow").json()
-        assert [node["status"] for node in workflow["nodes"]] == [
-            "completed",
-            "completed",
-            "completed",
-        ]
+        node_statuses = {node["id"]: node["status"] for node in workflow["nodes"]}
+        assert node_statuses["workflow_start"] == "completed"
+        assert node_statuses["validate_scope"] == "completed"
+        assert node_statuses["route_metadata"] == "completed"
+        assert node_statuses["package_workflow"] == "completed"
+        assert node_statuses["workflow_end"] == "completed"
+        selected_node = (
+            "discover_with_ice" if use_ice_metadata else "discover_without_ice"
+        )
+        skipped_node = (
+            "discover_without_ice" if use_ice_metadata else "discover_with_ice"
+        )
+        assert node_statuses[selected_node] == "completed"
+        assert node_statuses[skipped_node] == "skipped"
 
         event_response = client.get(f"/api/runs/{run_id}/events")
         assert event_response.status_code == 200
@@ -61,6 +80,10 @@ def test_seed_scope_workflow_and_sse_artifacts(tmp_path, monkeypatch) -> None:
             if line.startswith("data: ")
         ]
         assert any(event["type"] == "node_status" for event in events)
+        branch_event = next(
+            event for event in events if event["type"] == "branch_selected"
+        )
+        assert branch_event["payload"]["selected_node"] == selected_node
         assert any(
             event["type"] == "run_status" and event["payload"]["status"] == "completed"
             for event in events
@@ -93,5 +116,11 @@ def test_seed_scope_workflow_and_sse_artifacts(tmp_path, monkeypatch) -> None:
         content = client.get(f"/api/artifacts/{metadata_artifact['id']}").json()[
             "content"
         ]
+        download = client.get(f"/api/artifacts/{metadata_artifact['id']}/download")
+        assert download.status_code == 200
+        assert json.loads(download.content)["tables"] == content["tables"]
         assert len(content["tables"]) == 16
-        assert all("column_descriptions" in table for table in content["tables"])
+        assert all(
+            ("column_descriptions" in table) is use_ice_metadata
+            for table in content["tables"]
+        )
