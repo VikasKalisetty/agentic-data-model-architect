@@ -49,6 +49,11 @@ class ScopeUpdate(ProjectScope):
     pass
 
 
+class SQLValidationRequest(BaseModel):
+    create_tables_sql: str | None = None
+    transformations_sql: str | None = None
+
+
 def table_names_for_scope(scope: ProjectScope) -> list[str]:
     if scope.preset == "p1_core":
         names = list(PRIORITY_1_TABLES)

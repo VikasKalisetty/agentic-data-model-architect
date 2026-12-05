@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 from datetime import UTC, datetime
@@ -24,6 +25,7 @@ from app.db.models import (
     WorkflowRun,
 )
 from app.db.session import SessionLocal
+from app.sample_erp.duckdb_queries import DuckDBQueryTimeoutError
 from app.sample_erp.join_validation import validate_model_joins
 from app.sample_erp.keys_relationships import (
     analyze_relationship_completeness,
@@ -36,9 +38,10 @@ from app.sample_erp.modeling import (
 )
 from app.sample_erp.profiling import classify_tables, profile_tables
 from app.sample_erp.seed import read_table_metadata
+from app.sample_erp.sql_generation import generate_sql_assets, validate_sql_assets
 from app.schemas.api import ProjectScope, table_names_for_scope
 
-WORKFLOW_VERSION = "1.4.0"
+WORKFLOW_VERSION = "1.5.0"
 WORKFLOW_NODES = (
     {"id": "workflow_start", "label": "Start", "type": "event"},
     {"id": "validate_scope", "label": "Validate Sample Scope", "type": "task"},
@@ -96,6 +99,16 @@ WORKFLOW_NODES = (
         "id": "apply_model_decision",
         "label": "Record model review outcome",
         "type": "task",
+    },
+    {
+        "id": "generate_sql_assets",
+        "label": "Generate T-SQL and model assets",
+        "type": "agent",
+    },
+    {
+        "id": "validate_sql_assets",
+        "label": "Validate T-SQL and reconcile DuckDB",
+        "type": "agent",
     },
     {"id": "package_workflow", "label": "Package Scope Artifacts", "type": "task"},
     {"id": "workflow_end", "label": "Complete", "type": "event"},
@@ -203,13 +216,23 @@ WORKFLOW_EDGES = (
         "label": "Approve / alternative",
     },
     {
-        "id": "preview-to-package",
+        "id": "preview-to-sql-generation",
         "source": "publish_model_preview",
-        "target": "package_workflow",
+        "target": "generate_sql_assets",
     },
     {
-        "id": "decision-to-package",
+        "id": "decision-to-sql-generation",
         "source": "apply_model_decision",
+        "target": "generate_sql_assets",
+    },
+    {
+        "id": "sql-generation-to-validation",
+        "source": "generate_sql_assets",
+        "target": "validate_sql_assets",
+    },
+    {
+        "id": "sql-validation-to-package",
+        "source": "validate_sql_assets",
         "target": "package_workflow",
     },
     {
@@ -246,6 +269,8 @@ class DemoState(TypedDict, total=False):
     review_feedback: str
     model_preview: dict[str, Any]
     model_review_outcome: dict[str, Any]
+    sql_assets: dict[str, Any]
+    sql_validation_report: dict[str, Any]
 
 
 def _emit_event(run_id: str, event_type: str, payload: dict[str, Any]) -> None:
@@ -261,7 +286,11 @@ def _emit_event(run_id: str, event_type: str, payload: dict[str, Any]) -> None:
 
 
 def _write_artifact(
-    run_id: str, node_id: str, name: str, content: dict[str, Any]
+    run_id: str,
+    node_id: str,
+    name: str,
+    content: Any,
+    content_type: str = "application/json",
 ) -> str:
     artifact_id = str(uuid4())
     with SessionLocal() as session:
@@ -279,7 +308,7 @@ def _write_artifact(
                 name=name,
                 version=version,
                 producer_node=node_id,
-                content_type="application/json",
+                content_type=content_type,
                 content_json=json.dumps(content, default=str),
             )
         )
@@ -314,20 +343,44 @@ def _node(
     _mark_node(run_id, node_id, "running")
     try:
         output, state_patch = operation(state)
-        artifact_id = _write_artifact(
-            run_id, node_id, output["name"], output["content"]
-        )
+        artifact_specs = output.get("artifacts", [output])
+        artifact_ids = {
+            artifact["name"]: _write_artifact(
+                run_id,
+                node_id,
+                artifact["name"],
+                artifact["content"],
+                artifact.get("content_type", "application/json"),
+            )
+            for artifact in artifact_specs
+        }
+        artifact_id = artifact_ids.get(output["name"], next(iter(artifact_ids.values())))
         _mark_node(
             run_id,
             node_id,
             "completed",
             artifact_id=artifact_id,
+            artifacts=[
+                {"name": name, "artifact_id": artifact_id}
+                for name, artifact_id in artifact_ids.items()
+            ],
             summary=output["summary"],
         )
         result = {**state_patch, f"{node_id}_artifact_id": artifact_id}
+        artifact_ids_state_key = output.get("artifact_ids_state_key")
+        if artifact_ids_state_key:
+            result[artifact_ids_state_key] = artifact_ids
         if output["name"] == "metadata_catalog.json":
             result["catalog_artifact_id"] = artifact_id
         return result
+    except DuckDBQueryTimeoutError as error:
+        _mark_node(run_id, node_id, "failed", error=str(error))
+        _emit_event(
+            run_id,
+            "duckdb_query_timeout",
+            {"node_id": node_id, "error": str(error)},
+        )
+        raise
     except (
         RuntimeError,
         ValueError,
@@ -719,6 +772,8 @@ def _review_model_policy(
             "affected_node": "validate_join_model",
             "blocked_downstream_nodes": [
                 "apply_model_decision",
+                "generate_sql_assets",
+                "validate_sql_assets",
                 "package_workflow",
                 "workflow_end",
             ],
@@ -954,6 +1009,12 @@ def _package_workflow(state: DemoState) -> tuple[dict[str, Any], dict[str, Any]]
             "model_review.json",
             "approval_decision.json",
             "model_review_outcome.json",
+            "sql_generation_manifest.json",
+            "create_tables.sql",
+            "transformations.sql",
+            "model_documentation.md",
+            "source_to_target_mapping.json",
+            "sql_validation_report.json",
             "workflow_manifest.json",
         ],
         "execution_mode": "local_duckdb_sample",
@@ -965,6 +1026,83 @@ def _package_workflow(state: DemoState) -> tuple[dict[str, Any], dict[str, Any]]
         "content": manifest,
     }
     return output, {}
+
+
+def _generate_sql_assets(
+    state: DemoState,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    model = state.get("dimensional_model")
+    metadata_catalog = state.get("metadata_catalog")
+    if model is None or metadata_catalog is None:
+        raise ValueError("SQL generation requires a dimensional model and source catalog")
+    assets = generate_sql_assets(model, metadata_catalog, state["run_id"])
+    manifest = {
+        "workflow_run_id": state["run_id"],
+        "model_artifact_id": state.get("design_dimensional_model_artifact_id"),
+        "execution_status": "generated_not_executed",
+        "asset_names": list(assets["files"]),
+        "common_grain_sql_available": assets["common_grain_sql_available"],
+    }
+    artifact_specs = [
+        {
+            "name": name,
+            "content": asset["content"],
+            "content_type": asset["content_type"],
+        }
+        for name, asset in assets["files"].items()
+    ]
+    artifact_specs.append(
+        {
+            "name": "sql_generation_manifest.json",
+            "content": manifest,
+            "content_type": "application/json",
+        }
+    )
+    return (
+        {
+            "name": "sql_generation_manifest.json",
+            "summary": (
+                f"Generated {len(assets['files'])} versioned SQL and documentation assets; "
+                "T-SQL was not executed."
+            ),
+            "content": manifest,
+            "artifacts": artifact_specs,
+            "artifact_ids_state_key": "sql_asset_artifact_ids",
+        },
+        {"sql_assets": assets, "sql_generation_manifest": manifest},
+    )
+
+
+def _validate_sql_assets(
+    state: DemoState,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    model = state.get("dimensional_model")
+    metadata_catalog = state.get("metadata_catalog")
+    table_profiles = state.get("table_profiles")
+    assets = state.get("sql_assets")
+    if any(value is None for value in (model, metadata_catalog, table_profiles, assets)):
+        raise ValueError(
+            "SQL validation requires generated assets, a dimensional model, "
+            "source catalog, and table profiles"
+        )
+    report = validate_sql_assets(
+        settings.duckdb_sample_path,
+        model,
+        metadata_catalog,
+        table_profiles,
+        assets,
+    )
+    return (
+        {
+            "name": "sql_validation_report.json",
+            "summary": (
+                f"Static T-SQL validation and local DuckDB reconciliation "
+                f"{report['overall_status']}."
+            ),
+            "content": report,
+        },
+        {"sql_validation_report": report},
+    )
 
 
 def create_demo_graph(checkpointer: AsyncSqliteSaver):
@@ -1091,6 +1229,22 @@ def create_demo_graph(checkpointer: AsyncSqliteSaver):
         ),
     )
     graph.add_node(
+        "generate_sql_assets",
+        lambda state: _node(
+            state,
+            "generate_sql_assets",
+            _generate_sql_assets,
+        ),
+    )
+    graph.add_node(
+        "validate_sql_assets",
+        lambda state: _node(
+            state,
+            "validate_sql_assets",
+            _validate_sql_assets,
+        ),
+    )
+    graph.add_node(
         "package_workflow",
         lambda state: _node(state, "package_workflow", _package_workflow),
     )
@@ -1137,8 +1291,10 @@ def create_demo_graph(checkpointer: AsyncSqliteSaver):
         },
     )
     graph.add_edge(
-        ["publish_model_preview", "apply_model_decision"], "package_workflow"
+        ["publish_model_preview", "apply_model_decision"], "generate_sql_assets"
     )
+    graph.add_edge("generate_sql_assets", "validate_sql_assets")
+    graph.add_edge("validate_sql_assets", "package_workflow")
     graph.add_edge("package_workflow", "workflow_end")
     graph.add_edge("workflow_end", END)
     return graph.compile(checkpointer=checkpointer)
@@ -1209,6 +1365,62 @@ def _update_decision_result(decision_id: str, result: dict[str, Any]) -> None:
         session.commit()
 
 
+def _interrupted_node_ids(run_id: str) -> list[str]:
+    with SessionLocal() as session:
+        events = session.scalars(
+            select(WorkflowEvent)
+            .where(
+                WorkflowEvent.run_id == run_id,
+                WorkflowEvent.event_type == "node_status",
+            )
+            .order_by(WorkflowEvent.id.desc())
+        ).all()
+    latest_status: dict[str, str] = {}
+    for event in events:
+        payload = json.loads(event.payload_json)
+        node_id = payload["node_id"]
+        if node_id not in latest_status:
+            latest_status[node_id] = payload["status"]
+    return [
+        node_id
+        for node_id, status in latest_status.items()
+        if status in {"running", "queued"}
+    ]
+
+
+def _finish_interrupted_run(
+    run_id: str,
+    status: str,
+    error: str | None = None,
+    timeout_event_type: str | None = None,
+) -> None:
+    for node_id in _interrupted_node_ids(run_id):
+        _mark_node(
+            run_id,
+            node_id,
+            "cancelled" if status == "cancelled" else "failed",
+            error=error,
+        )
+    _set_run_status(run_id, status, error)
+    if timeout_event_type is not None:
+        _emit_event(run_id, timeout_event_type, {"error": error})
+    _emit_event(run_id, "run_status", {"status": status, "error": error})
+
+
+async def _invoke_graph(
+    graph: Any,
+    graph_input: Any,
+    run_id: str,
+) -> Any:
+    return await asyncio.wait_for(
+        graph.ainvoke(
+            graph_input,
+            config={"configurable": {"thread_id": run_id}},
+        ),
+        timeout=settings.workflow_timeout_seconds,
+    )
+
+
 async def resume_run(
     run_id: str,
     graph: Any,
@@ -1218,10 +1430,23 @@ async def resume_run(
     _set_run_status(run_id, "running")
     _emit_event(run_id, "run_status", {"status": "running"})
     try:
-        await graph.ainvoke(
-            Command(resume=resume_value),
-            config={"configurable": {"thread_id": run_id}},
+        await _invoke_graph(graph, Command(resume=resume_value), run_id)
+    except asyncio.CancelledError:
+        _finish_interrupted_run(run_id, "cancelled", "Workflow was cancelled.")
+        _update_decision_result(decision_id, {"status": "cancelled"})
+        return
+    except TimeoutError:
+        error = (
+            f"Workflow exceeded the {settings.workflow_timeout_seconds}-second timeout."
         )
+        _finish_interrupted_run(
+            run_id,
+            "failed",
+            error,
+            timeout_event_type="workflow_timeout",
+        )
+        _update_decision_result(decision_id, {"status": "failed", "error": error})
+        return
     except (
         RuntimeError,
         ValueError,
@@ -1232,12 +1457,11 @@ async def resume_run(
         sqlite3.Error,
         SQLAlchemyError,
     ) as error:
-        _set_run_status(run_id, "failed", str(error))
+        _finish_interrupted_run(run_id, "failed", str(error))
         _update_decision_result(
             decision_id,
             {"status": "failed", "error": str(error)},
         )
-        _emit_event(run_id, "run_status", {"status": "failed", "error": str(error)})
         return
 
     if _pause_if_approval_pending(run_id):
@@ -1285,10 +1509,21 @@ async def execute_run(run_id: str, graph: Any) -> None:
     _set_run_status(run_id, "running")
     _emit_event(run_id, "run_status", {"status": "running"})
     try:
-        await graph.ainvoke(
-            state,
-            config={"configurable": {"thread_id": run_id}},
+        await _invoke_graph(graph, state, run_id)
+    except asyncio.CancelledError:
+        _finish_interrupted_run(run_id, "cancelled", "Workflow was cancelled.")
+        return
+    except TimeoutError:
+        error = (
+            f"Workflow exceeded the {settings.workflow_timeout_seconds}-second timeout."
         )
+        _finish_interrupted_run(
+            run_id,
+            "failed",
+            error,
+            timeout_event_type="workflow_timeout",
+        )
+        return
     except (
         RuntimeError,
         ValueError,
@@ -1299,8 +1534,7 @@ async def execute_run(run_id: str, graph: Any) -> None:
         sqlite3.Error,
         SQLAlchemyError,
     ) as error:
-        _set_run_status(run_id, "failed", str(error))
-        _emit_event(run_id, "run_status", {"status": "failed", "error": str(error)})
+        _finish_interrupted_run(run_id, "failed", str(error))
         return
 
     if _pause_if_approval_pending(run_id):
@@ -1308,3 +1542,54 @@ async def execute_run(run_id: str, graph: Any) -> None:
 
     _set_run_status(run_id, "completed")
     _emit_event(run_id, "run_status", {"status": "completed"})
+
+
+async def retry_failed_node(
+    run_id: str,
+    graph: Any,
+    node_id: str,
+    retry_count: int,
+) -> None:
+    _set_run_status(run_id, "running")
+    _emit_event(
+        run_id,
+        "run_status",
+        {"status": "running", "retry_node": node_id, "retry_count": retry_count},
+    )
+    try:
+        await _invoke_graph(graph, None, run_id)
+    except asyncio.CancelledError:
+        _finish_interrupted_run(run_id, "cancelled", "Workflow retry was cancelled.")
+        return
+    except TimeoutError:
+        error = (
+            f"Workflow exceeded the {settings.workflow_timeout_seconds}-second timeout."
+        )
+        _finish_interrupted_run(
+            run_id,
+            "failed",
+            error,
+            timeout_event_type="workflow_timeout",
+        )
+        return
+    except (
+        RuntimeError,
+        ValueError,
+        OSError,
+        TypeError,
+        KeyError,
+        duckdb.Error,
+        sqlite3.Error,
+        SQLAlchemyError,
+    ) as error:
+        _finish_interrupted_run(run_id, "failed", str(error))
+        return
+
+    if _pause_if_approval_pending(run_id):
+        return
+    _set_run_status(run_id, "completed")
+    _emit_event(
+        run_id,
+        "run_status",
+        {"status": "completed", "retried_node": node_id, "retry_count": retry_count},
+    )

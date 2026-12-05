@@ -5,9 +5,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-import duckdb
-
 from app.sample_erp.catalog import ALL_ERP_TABLES, quote_identifier
+from app.sample_erp.duckdb_queries import TimedDuckDBConnection, connect_read_only
 
 SYSTEM_COLUMNS = {"SysRowID", "SysRevID"}
 MAX_CANDIDATE_COLUMNS = 16
@@ -45,7 +44,7 @@ def discover_candidate_keys(
             f"missing metadata={sorted(missing_metadata)}, "
             f"missing profiles={sorted(missing_profiles)}"
         )
-    connection = duckdb.connect(str(path), read_only=True)
+    connection = connect_read_only(str(path))
     try:
         tables = [
             _discover_table_keys(
@@ -95,7 +94,7 @@ def discover_candidate_keys(
 
 
 def _discover_table_keys(
-    connection: duckdb.DuckDBPyConnection,
+    connection: TimedDuckDBConnection,
     table_name: str,
     metadata: dict[str, Any],
     profile: dict[str, Any],
@@ -334,7 +333,7 @@ def _candidate_score(
 
 
 def _test_key_candidate(
-    connection: duckdb.DuckDBPyConnection,
+    connection: TimedDuckDBConnection,
     table_identifier: str,
     columns: list[str],
     row_count: int,
@@ -453,7 +452,7 @@ def infer_relationships(
     candidate_pairs.sort(key=lambda item: (item[0], item[1], item[2]))
     truncated = len(candidate_pairs) > MAX_RELATIONSHIP_CANDIDATES
     candidate_pairs = candidate_pairs[:MAX_RELATIONSHIP_CANDIDATES]
-    connection = duckdb.connect(str(path), read_only=True)
+    connection = connect_read_only(str(path))
     relationships = []
     rejected_candidates = []
     try:
@@ -547,7 +546,7 @@ def infer_relationships(
 
 
 def _test_relationship(
-    connection: duckdb.DuckDBPyConnection,
+    connection: TimedDuckDBConnection,
     parent_name: str,
     child_name: str,
     columns: list[str],

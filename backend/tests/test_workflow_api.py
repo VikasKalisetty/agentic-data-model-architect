@@ -1,5 +1,7 @@
+import io
 import json
 import time
+import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -119,6 +121,8 @@ def test_seed_scope_workflow_and_sse_artifacts(
         assert node_statuses["model_review_policy"] == "completed"
         assert node_statuses["await_model_approval"] == "waiting_for_approval"
         assert node_statuses["apply_model_decision"] == "blocked"
+        assert node_statuses["generate_sql_assets"] == "blocked"
+        assert node_statuses["validate_sql_assets"] == "blocked"
         assert node_statuses["package_workflow"] == "blocked"
         assert node_statuses["workflow_end"] == "blocked"
         selected_node = (
@@ -167,6 +171,8 @@ def test_seed_scope_workflow_and_sse_artifacts(
         assert approval["reason_code"] == "CROSS_FACT_FANOUT_RISK"
         assert approval["blocked_downstream_nodes"] == [
             "apply_model_decision",
+            "generate_sql_assets",
+            "validate_sql_assets",
             "package_workflow",
             "workflow_end",
         ]
@@ -219,6 +225,8 @@ def test_seed_scope_workflow_and_sse_artifacts(
         }
         assert final_node_statuses["await_model_approval"] == "completed"
         assert final_node_statuses["apply_model_decision"] == "completed"
+        assert final_node_statuses["generate_sql_assets"] == "completed"
+        assert final_node_statuses["validate_sql_assets"] == "completed"
         assert final_node_statuses["package_workflow"] == "completed"
         assert final_node_statuses["workflow_end"] == "completed"
 
@@ -239,6 +247,12 @@ def test_seed_scope_workflow_and_sse_artifacts(
             "model_review.json",
             "approval_decision.json",
             "model_review_outcome.json",
+            "sql_generation_manifest.json",
+            "create_tables.sql",
+            "transformations.sql",
+            "model_documentation.md",
+            "source_to_target_mapping.json",
+            "sql_validation_report.json",
             "workflow_manifest.json",
         }
         validation_artifact = next(
@@ -475,10 +489,88 @@ def test_seed_scope_workflow_and_sse_artifacts(
         manifest = client.get(f"/api/artifacts/{manifest_artifact['id']}").json()[
             "content"
         ]
-        assert manifest["workflow_version"] == "1.4.0"
+        assert manifest["workflow_version"] == "1.5.0"
         assert "relationship_completeness.json" in manifest["artifacts_available"]
         assert "dimensional_model.json" in manifest["artifacts_available"]
         assert "join_validation_report.json" in manifest["artifacts_available"]
+        assert "sql_validation_report.json" in manifest["artifacts_available"]
+
+        model_list = client.get(f"/api/projects/{project_id}/models")
+        assert model_list.status_code == 200
+        models = model_list.json()
+        model_id = next(
+            artifact["id"]
+            for artifact in artifacts
+            if artifact["name"] == "dimensional_model.json"
+        )
+        assert models[0]["id"] == model_id
+        model_sql = client.get(f"/api/models/{model_id}/sql")
+        assert model_sql.status_code == 200
+        assert model_sql.json()["execution_status"] == "generated_not_executed"
+        assert model_sql.json()["sql"]["create_tables.sql"].startswith(
+            "-- Generated T-SQL."
+        )
+
+        sql_validation_artifact = next(
+            artifact
+            for artifact in artifacts
+            if artifact["name"] == "sql_validation_report.json"
+        )
+        sql_validation = client.get(
+            f"/api/artifacts/{sql_validation_artifact['id']}"
+        ).json()["content"]
+        assert sql_validation["static_tsql_validation"]["status"] == "passed"
+        assert sql_validation["generated_tsql_executed_on_sql_server"] is False
+        assert (
+            sql_validation["duckdb_reconciliation"]["common_grain_reconciliation"][
+                "status"
+            ]
+            == "warnings"
+        )
+
+        download = client.get(
+            f"/api/artifacts/{next(item for item in artifacts if item['name'] == 'create_tables.sql')['id']}/download"
+        )
+        assert download.status_code == 200
+        assert download.text.startswith("-- Generated T-SQL.")
+        assert not download.text.startswith('"')
+
+        unsafe_sql = (
+            model_sql.json()["sql"]["transformations.sql"]
+            + "\nSELECT * FROM [Erp].[Vendor];"
+        )
+        edited_validation = client.post(
+            f"/api/models/{model_id}/validate",
+            json={"transformations_sql": unsafe_sql},
+        )
+        assert edited_validation.status_code == 200
+        edited_report = edited_validation.json()["report"]["static_tsql_validation"]
+        assert edited_report["status"] == "failed"
+        assert any(item["type"] == "select_star" for item in edited_report["findings"])
+
+        restored_validation = client.post(
+            f"/api/models/{model_id}/validate",
+            json={"transformations_sql": model_sql.json()["sql"]["transformations.sql"]},
+        )
+        assert restored_validation.status_code == 200
+        assert restored_validation.json()["report"]["static_tsql_validation"][
+            "status"
+        ] == "passed"
+        export = client.get(f"/api/models/{model_id}/export")
+        assert export.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(export.content)) as bundle:
+            exported_names = set(bundle.namelist())
+            assert {
+                "create_tables.sql",
+                "transformations.sql",
+                "model_documentation.md",
+                "source_to_target_mapping.json",
+                "sql_validation_report.json",
+                "dimensional_model.json",
+            }.issubset(exported_names)
+            assert bundle.read("create_tables.sql").startswith(
+                b"-- Generated T-SQL."
+            )
 
 
 def test_rejected_approval_re_evaluates_without_restarting_upstream(

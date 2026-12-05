@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
+import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -28,11 +30,13 @@ from app.sample_erp.seed import (
     read_table_metadata,
     seed_sample_database,
 )
+from app.sample_erp.sql_generation import generate_sql_assets, validate_sql_assets
 from app.schemas.api import (
     ApprovalDecisionRequest,
     ProjectCreate,
     ProjectScope,
     ScopeUpdate,
+    SQLValidationRequest,
     table_names_for_scope,
 )
 from app.workflows.demo import (
@@ -40,6 +44,7 @@ from app.workflows.demo import (
     WORKFLOW_NODES,
     execute_run,
     resume_run,
+    retry_failed_node,
 )
 
 router = APIRouter(prefix="/api")
@@ -117,6 +122,20 @@ def _validate_scope(scope: ProjectScope) -> list[str]:
     if not set(table_names).issubset(set(ALL_ERP_TABLES)):
         raise HTTPException(status_code=422, detail="Scope contains unknown ERP table")
     return table_names
+
+
+def _schedule_run_task(app_state: Any, run_id: str, coroutine: Any) -> asyncio.Task[Any]:
+    task = asyncio.create_task(coroutine, name=f"workflow:{run_id}")
+    app_state.run_tasks.add(task)
+    app_state.run_tasks_by_id[run_id] = task
+
+    def remove_task(completed_task: asyncio.Task[Any]) -> None:
+        app_state.run_tasks.discard(completed_task)
+        if app_state.run_tasks_by_id.get(run_id) is completed_task:
+            del app_state.run_tasks_by_id[run_id]
+
+    task.add_done_callback(remove_task)
+    return task
 
 
 @router.get("/health")
@@ -274,9 +293,11 @@ async def create_run(project_id: str, request: Request) -> dict[str, Any]:
             )
             session.commit()
 
-    task = asyncio.create_task(execute_run(run_id, request.app.state.workflow_graph))
-    request.app.state.run_tasks.add(task)
-    task.add_done_callback(request.app.state.run_tasks.discard)
+    _schedule_run_task(
+        request.app.state,
+        run_id,
+        execute_run(run_id, request.app.state.workflow_graph),
+    )
     return {
         "run_id": run_id,
         "status": "queued",
@@ -291,6 +312,116 @@ async def get_run(run_id: str) -> dict[str, Any]:
         if run is None:
             raise HTTPException(status_code=404, detail="Workflow run not found")
         return _run_dict(run)
+
+
+@router.post("/runs/{run_id}/cancel", status_code=202)
+async def cancel_run(run_id: str, request: Request) -> dict[str, Any]:
+    task = request.app.state.run_tasks_by_id.get(run_id)
+    with SessionLocal() as session:
+        run = session.get(WorkflowRun, run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="Workflow run not found")
+        if run.status in TERMINAL_RUN_STATUSES:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Workflow is already {run.status}",
+            )
+
+        if run.status == "waiting_for_approval":
+            approval = session.scalar(
+                select(ApprovalRequest)
+                .where(
+                    ApprovalRequest.run_id == run_id,
+                    ApprovalRequest.status == "pending",
+                )
+                .order_by(ApprovalRequest.created_at.desc())
+                .limit(1)
+            )
+            if approval is not None:
+                approval.status = "cancelled"
+                for node_id in (
+                    "await_model_approval",
+                    *json.loads(approval.request_json).get(
+                        "blocked_downstream_nodes", []
+                    ),
+                ):
+                    session.add(
+                        WorkflowEvent(
+                            run_id=run_id,
+                            event_type="node_status",
+                            payload_json=json.dumps(
+                                {"node_id": node_id, "status": "cancelled"}
+                            ),
+                        )
+                    )
+            run.status = "cancelled"
+            run.updated_at = datetime.now(UTC)
+            session.add(
+                WorkflowEvent(
+                    run_id=run_id,
+                    event_type="run_status",
+                    payload_json=json.dumps({"status": "cancelled"}),
+                )
+            )
+            session.commit()
+            return {"run_id": run_id, "status": "cancelled"}
+
+        session.add(
+            WorkflowEvent(
+                run_id=run_id,
+                event_type="run_cancellation_requested",
+                payload_json=json.dumps({"status": run.status}),
+            )
+        )
+        session.commit()
+
+    if task is not None and not task.done() and task.cancel():
+        return {"run_id": run_id, "status": "cancellation_requested"}
+
+    with SessionLocal() as session:
+        run = session.get(WorkflowRun, run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="Workflow run not found")
+        if run.status in TERMINAL_RUN_STATUSES:
+            return {"run_id": run_id, "status": run.status}
+        run.status = "cancelled"
+        run.error = "Workflow worker is no longer active."
+        run.updated_at = datetime.now(UTC)
+        events = session.scalars(
+            select(WorkflowEvent)
+            .where(
+                WorkflowEvent.run_id == run_id,
+                WorkflowEvent.event_type == "node_status",
+            )
+            .order_by(WorkflowEvent.id.desc())
+        ).all()
+        latest_status: dict[str, str] = {}
+        for event in events:
+            payload = json.loads(event.payload_json)
+            if payload["node_id"] not in latest_status:
+                latest_status[payload["node_id"]] = payload["status"]
+        for node_id, status in latest_status.items():
+            if status in {"running", "queued"}:
+                session.add(
+                    WorkflowEvent(
+                        run_id=run_id,
+                        event_type="node_status",
+                        payload_json=json.dumps(
+                            {"node_id": node_id, "status": "cancelled"}
+                        ),
+                    )
+                )
+        session.add(
+            WorkflowEvent(
+                run_id=run_id,
+                event_type="run_status",
+                payload_json=json.dumps(
+                    {"status": "cancelled", "error": run.error}
+                ),
+            )
+        )
+        session.commit()
+        return {"run_id": run_id, "status": "cancelled"}
 
 
 @router.get("/runs")
@@ -406,7 +537,9 @@ async def decide_approval(
         )
         session.commit()
 
-    task = asyncio.create_task(
+    _schedule_run_task(
+        request.app.state,
+        run_id,
         resume_run(
             run_id,
             request.app.state.workflow_graph,
@@ -419,10 +552,8 @@ async def decide_approval(
                 "comment": payload.comment,
                 "artifact_version": decision_event["artifact_version"],
             },
-        )
+        ),
     )
-    request.app.state.run_tasks.add(task)
-    task.add_done_callback(request.app.state.run_tasks.discard)
     return {
         "approval_request_id": approval_id,
         "decision_id": decision_id,
@@ -455,6 +586,8 @@ async def cancel_approval_run(approval_id: str) -> dict[str, Any]:
         for node_id in (
             "await_model_approval",
             "apply_model_decision",
+            "generate_sql_assets",
+            "validate_sql_assets",
             "package_workflow",
             "workflow_end",
         ):
@@ -511,20 +644,180 @@ async def get_run_workflow(run_id: str) -> dict[str, Any]:
     }
 
 
-@router.get("/runs/{run_id}/events")
-async def stream_run_events(run_id: str, request: Request) -> StreamingResponse:
+@router.get("/runs/{run_id}/history")
+async def get_run_history(
+    run_id: str,
+    after_event_id: int = Query(default=0, ge=0),
+    limit: int = Query(default=500, ge=1, le=1000),
+) -> dict[str, Any]:
     with SessionLocal() as session:
         run = session.get(WorkflowRun, run_id)
         if run is None:
             raise HTTPException(status_code=404, detail="Workflow run not found")
-    last_event_id = request.headers.get("last-event-id", "0")
+        page = session.scalars(
+            select(WorkflowEvent)
+            .where(
+                WorkflowEvent.run_id == run_id,
+                WorkflowEvent.id > after_event_id,
+            )
+            .order_by(WorkflowEvent.id)
+            .limit(limit + 1)
+        ).all()
+    has_more = len(page) > limit
+    page = page[:limit]
+    serialized = [
+        {
+            "event_id": event.id,
+            "type": event.event_type,
+            "payload": json.loads(event.payload_json),
+            "created_at": event.created_at.isoformat(),
+        }
+        for event in page
+    ]
+    return {
+        "run": _run_dict(run),
+        "events": serialized,
+        "next_after_event_id": serialized[-1]["event_id"]
+        if serialized
+        else after_event_id,
+        "has_more": has_more,
+    }
+
+
+@router.post("/runs/{run_id}/nodes/{node_id}/retry", status_code=202)
+async def retry_run_node(
+    run_id: str,
+    node_id: str,
+    request: Request,
+) -> dict[str, Any]:
+    if node_id not in {node["id"] for node in WORKFLOW_NODES}:
+        raise HTTPException(status_code=404, detail="Workflow node not found")
+
+    with SessionLocal() as session:
+        run = session.get(WorkflowRun, run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="Workflow run not found")
+        if run.status != "failed":
+            raise HTTPException(
+                status_code=409,
+                detail="Only a failed workflow run can retry a node",
+            )
+        events = session.scalars(
+            select(WorkflowEvent)
+            .where(
+                WorkflowEvent.run_id == run_id,
+                WorkflowEvent.event_type == "node_status",
+            )
+            .order_by(WorkflowEvent.id.desc())
+        ).all()
+        latest_node_status: dict[str, str] = {}
+        for event in events:
+            payload = json.loads(event.payload_json)
+            if payload["node_id"] not in latest_node_status:
+                latest_node_status[payload["node_id"]] = payload["status"]
+        if latest_node_status.get(node_id) != "failed":
+            raise HTTPException(
+                status_code=409,
+                detail="The requested node is not the latest failed checkpoint.",
+            )
+        history = session.scalars(
+            select(WorkflowEvent)
+            .where(
+                WorkflowEvent.run_id == run_id,
+                WorkflowEvent.event_type == "node_retry_requested",
+            )
+            .order_by(WorkflowEvent.id)
+        ).all()
+        retry_count = sum(
+            json.loads(event.payload_json).get("node_id") == node_id
+            for event in history
+        ) + 1
+        if retry_count > settings.max_node_retries:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Retry limit reached for {node_id} "
+                    f"({settings.max_node_retries})."
+                ),
+            )
+        run.status = "queued"
+        run.error = None
+        run.updated_at = datetime.now(UTC)
+        session.add(
+            WorkflowEvent(
+                run_id=run_id,
+                event_type="node_retry_requested",
+                payload_json=json.dumps(
+                    {
+                        "node_id": node_id,
+                        "retry_count": retry_count,
+                        "max_retries": settings.max_node_retries,
+                    }
+                ),
+            )
+        )
+        session.add(
+            WorkflowEvent(
+                run_id=run_id,
+                event_type="node_status",
+                payload_json=json.dumps(
+                    {"node_id": node_id, "status": "queued", "retry_count": retry_count}
+                ),
+            )
+        )
+        session.add(
+            WorkflowEvent(
+                run_id=run_id,
+                event_type="run_status",
+                payload_json=json.dumps(
+                    {"status": "queued", "retry_node": node_id, "retry_count": retry_count}
+                ),
+            )
+        )
+        session.commit()
+
+    _schedule_run_task(
+        request.app.state,
+        run_id,
+        retry_failed_node(
+            run_id,
+            request.app.state.workflow_graph,
+            node_id,
+            retry_count,
+        ),
+    )
+    return {
+        "run_id": run_id,
+        "node_id": node_id,
+        "status": "queued",
+        "retry_count": retry_count,
+        "max_retries": settings.max_node_retries,
+    }
+
+
+@router.get("/runs/{run_id}/events")
+async def stream_run_events(
+    run_id: str,
+    request: Request,
+    after_event_id: int | None = Query(default=None, ge=0),
+) -> StreamingResponse:
+    with SessionLocal() as session:
+        run = session.get(WorkflowRun, run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="Workflow run not found")
+    last_event_id = request.headers.get("last-event-id")
+    if last_event_id is None:
+        last_event_id = str(after_event_id or 0)
     try:
-        cursor = max(0, int(last_event_id))
+        cursor = int(last_event_id)
     except ValueError:
         raise HTTPException(status_code=400, detail="Last-Event-ID must be an integer")
+    if cursor < 0:
+        raise HTTPException(status_code=400, detail="Last-Event-ID cannot be negative")
 
     async def event_generator():
         nonlocal cursor
+        yield "retry: 2000\n: connected\n\n"
         while True:
             if await request.is_disconnected():
                 break
@@ -616,8 +909,244 @@ async def download_artifact(artifact_id: str) -> Response:
         if artifact is None:
             raise HTTPException(status_code=404, detail="Artifact not found")
         filename = Path(artifact.name).name
+        content = json.loads(artifact.content_json)
+        if artifact.content_type == "application/json":
+            body = json.dumps(content, indent=2, default=str)
+        elif isinstance(content, str):
+            body = content
+        else:
+            body = json.dumps(content, indent=2, default=str)
         return Response(
-            content=artifact.content_json,
+            content=body,
             media_type=artifact.content_type,
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+
+def _latest_artifacts_for_run(
+    session: Any,
+    run_id: str,
+) -> dict[str, Artifact]:
+    artifacts = session.scalars(
+        select(Artifact)
+        .where(Artifact.run_id == run_id)
+        .order_by(Artifact.version, Artifact.created_at)
+    ).all()
+    latest: dict[str, Artifact] = {}
+    for artifact in artifacts:
+        current = latest.get(artifact.name)
+        if current is None or artifact.version > current.version:
+            latest[artifact.name] = artifact
+    return latest
+
+
+def _model_artifact_or_404(session: Any, model_id: str) -> Artifact:
+    artifact = session.get(Artifact, model_id)
+    if artifact is None or artifact.name != "dimensional_model.json":
+        raise HTTPException(status_code=404, detail="Dimensional model not found")
+    return artifact
+
+
+@router.get("/projects/{project_id}/models")
+async def list_project_models(project_id: str) -> list[dict[str, Any]]:
+    with SessionLocal() as session:
+        project = session.get(Project, project_id)
+        if project is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        artifacts = session.scalars(
+            select(Artifact)
+            .join(WorkflowRun, Artifact.run_id == WorkflowRun.id)
+            .where(
+                WorkflowRun.project_id == project_id,
+                Artifact.name == "dimensional_model.json",
+            )
+            .order_by(Artifact.created_at.desc(), Artifact.version.desc())
+        ).all()
+        return [
+            {
+                "id": artifact.id,
+                "run_id": artifact.run_id,
+                "version": artifact.version,
+                "created_at": artifact.created_at.isoformat(),
+                "model": json.loads(artifact.content_json),
+                "execution_status": "generated_not_executed",
+            }
+            for artifact in artifacts
+        ]
+
+
+@router.get("/models/{model_id}")
+async def get_model(model_id: str) -> dict[str, Any]:
+    with SessionLocal() as session:
+        model_artifact = _model_artifact_or_404(session, model_id)
+        latest = _latest_artifacts_for_run(session, model_artifact.run_id)
+        validation = latest.get("sql_validation_report.json")
+        return {
+            "id": model_artifact.id,
+            "run_id": model_artifact.run_id,
+            "version": model_artifact.version,
+            "model": json.loads(model_artifact.content_json),
+            "assets": [
+                {
+                    "id": artifact.id,
+                    "name": artifact.name,
+                    "version": artifact.version,
+                    "content_type": artifact.content_type,
+                }
+                for artifact in latest.values()
+                if artifact.name
+                in {
+                    "create_tables.sql",
+                    "transformations.sql",
+                    "model_documentation.md",
+                    "source_to_target_mapping.json",
+                    "sql_validation_report.json",
+                }
+            ],
+            "validation": json.loads(validation.content_json) if validation else None,
+            "execution_status": "generated_not_executed",
+        }
+
+
+@router.get("/models/{model_id}/sql")
+async def get_model_sql(model_id: str) -> dict[str, Any]:
+    with SessionLocal() as session:
+        model_artifact = _model_artifact_or_404(session, model_id)
+        latest = _latest_artifacts_for_run(session, model_artifact.run_id)
+        sql_assets = {
+            name: json.loads(latest[name].content_json)
+            for name in ("create_tables.sql", "transformations.sql")
+            if name in latest
+        }
+        if not sql_assets:
+            raise HTTPException(status_code=404, detail="Generated SQL is not available")
+        validation = latest.get("sql_validation_report.json")
+        return {
+            "model_id": model_id,
+            "execution_status": "generated_not_executed",
+            "sql": sql_assets,
+            "validation": json.loads(validation.content_json) if validation else None,
+        }
+
+
+@router.post("/models/{model_id}/validate")
+async def validate_model_sql(
+    model_id: str,
+    request: SQLValidationRequest | None = None,
+) -> dict[str, Any]:
+    with SessionLocal() as session:
+        model_artifact = _model_artifact_or_404(session, model_id)
+        latest = _latest_artifacts_for_run(session, model_artifact.run_id)
+        required = (
+            "metadata_catalog.json",
+            "table_profiles.json",
+            "create_tables.sql",
+            "transformations.sql",
+        )
+        missing = [name for name in required if name not in latest]
+        if missing:
+            raise HTTPException(
+                status_code=409,
+                detail=f"SQL validation inputs are missing: {', '.join(missing)}",
+            )
+        model = json.loads(model_artifact.content_json)
+        metadata_catalog = json.loads(latest["metadata_catalog.json"].content_json)
+        table_profiles = json.loads(latest["table_profiles.json"].content_json)
+        assets = generate_sql_assets(
+            model,
+            metadata_catalog,
+            model_artifact.run_id,
+        )
+        for name in ("create_tables.sql", "transformations.sql"):
+            assets["files"][name]["content"] = json.loads(
+                latest[name].content_json
+            )
+        edited_assets = {
+            "create_tables.sql": request.create_tables_sql
+            if request
+            else None,
+            "transformations.sql": request.transformations_sql
+            if request
+            else None,
+        }
+        for name, content in edited_assets.items():
+            if content is None:
+                continue
+            previous = latest.get(name)
+            asset = Artifact(
+                id=str(uuid4()),
+                run_id=model_artifact.run_id,
+                name=name,
+                version=(previous.version if previous else 0) + 1,
+                producer_node="validate_sql_assets",
+                content_type="application/sql",
+                content_json=json.dumps(content),
+            )
+            session.add(asset)
+            latest[name] = asset
+            assets["files"][name]["content"] = content
+        report = validate_sql_assets(
+            settings.duckdb_sample_path,
+            model,
+            metadata_catalog,
+            table_profiles,
+            assets,
+        )
+        previous = latest.get("sql_validation_report.json")
+        validation_artifact = Artifact(
+            id=str(uuid4()),
+            run_id=model_artifact.run_id,
+            name="sql_validation_report.json",
+            version=(previous.version if previous else 0) + 1,
+            producer_node="validate_sql_assets",
+            content_type="application/json",
+            content_json=json.dumps(report, default=str),
+        )
+        session.add(validation_artifact)
+        session.add(
+            WorkflowEvent(
+                run_id=model_artifact.run_id,
+                event_type="sql_validation_completed",
+                payload_json=json.dumps(
+                    {
+                        "artifact_id": validation_artifact.id,
+                        "validation_status": report["overall_status"],
+                        "edited_assets": [
+                            name
+                            for name, content in edited_assets.items()
+                            if content is not None
+                        ],
+                    }
+                ),
+            )
+        )
+        session.commit()
+        return {
+            "artifact_id": validation_artifact.id,
+            "version": validation_artifact.version,
+            "report": report,
+        }
+
+
+@router.get("/models/{model_id}/export")
+async def export_model_package(model_id: str) -> Response:
+    with SessionLocal() as session:
+        model_artifact = _model_artifact_or_404(session, model_id)
+        latest = _latest_artifacts_for_run(session, model_artifact.run_id)
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+            for name, artifact in sorted(latest.items()):
+                content = json.loads(artifact.content_json)
+                if artifact.content_type == "application/json":
+                    body = json.dumps(content, indent=2, default=str)
+                elif isinstance(content, str):
+                    body = content
+                else:
+                    body = json.dumps(content, indent=2, default=str)
+                bundle.writestr(Path(name).name, body)
+        filename = f"modelcraft_{model_artifact.run_id}.zip"
+        return Response(
+            content=buffer.getvalue(),
+            media_type="application/zip",
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )

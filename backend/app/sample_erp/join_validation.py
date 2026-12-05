@@ -4,9 +4,8 @@ from itertools import combinations
 from pathlib import Path
 from typing import Any
 
-import duckdb
-
 from app.sample_erp.catalog import quote_identifier
+from app.sample_erp.duckdb_queries import TimedDuckDBConnection, connect_read_only
 
 
 def validate_model_joins(
@@ -34,7 +33,7 @@ def validate_model_joins(
         for dimension in fact.get("dimensions", [])
         for step in dimension.get("lookup_path", [])
     }
-    connection = duckdb.connect(str(path), read_only=True)
+    connection = connect_read_only(str(path))
     try:
         relationship_checks = []
         for relationship_id in sorted(used_relationship_ids):
@@ -217,7 +216,7 @@ def _duplicate_group_expression(
 
 
 def _validate_relationship(
-    connection: duckdb.DuckDBPyConnection,
+    connection: TimedDuckDBConnection,
     relationship: dict[str, Any],
     child_grain_key: list[str] | None,
     fact_by_source: dict[str, dict[str, Any]],
@@ -364,7 +363,7 @@ def _validate_relationship(
 
 
 def _reconcile_relationship_measures(
-    connection: duckdb.DuckDBPyConnection,
+    connection: TimedDuckDBConnection,
     parent: str,
     child: str,
     join_condition: str,
@@ -413,7 +412,7 @@ def _reconcile_relationship_measures(
 
 
 def _simulate_cross_fact_join(
-    connection: duckdb.DuckDBPyConnection,
+    connection: TimedDuckDBConnection,
     left: dict[str, Any],
     right: dict[str, Any],
     common_columns: list[str],
@@ -556,7 +555,7 @@ def _simulate_cross_fact_join(
 
 
 def _reconcile_cross_fact_measures(
-    connection: duckdb.DuckDBPyConnection,
+    connection: TimedDuckDBConnection,
     left_table: str,
     right_table: str,
     join_condition: str,

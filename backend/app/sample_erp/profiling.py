@@ -3,9 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import duckdb
-
 from app.sample_erp.catalog import ALL_ERP_TABLES, quote_identifier
+from app.sample_erp.duckdb_queries import (
+    TimedDuckDBConnection,
+    connect_read_only,
+)
 
 SAMPLE_VALUE_LIMIT = 5
 SYSTEM_COLUMNS = {"SysRowID", "SysRevID"}
@@ -25,7 +27,7 @@ def profile_tables(
     if not path.exists():
         raise FileNotFoundError(f"Sample ERP database does not exist: {path}")
 
-    connection = duckdb.connect(str(path), read_only=True)
+    connection = connect_read_only(str(path))
     try:
         tables = [
             _profile_table(connection, table_name, sample_limit)
@@ -43,7 +45,7 @@ def profile_tables(
 
 
 def _profile_table(
-    connection: duckdb.DuckDBPyConnection,
+    connection: TimedDuckDBConnection,
     table_name: str,
     sample_limit: int,
 ) -> dict[str, Any]:

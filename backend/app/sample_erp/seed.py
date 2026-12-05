@@ -18,6 +18,7 @@ from app.sample_erp.catalog import (
     TABLES,
     quote_identifier,
 )
+from app.sample_erp.duckdb_queries import connect_read_only
 
 SEED = 20261205
 NAMESPACE = uuid.UUID("9ecb9e8d-4c15-46c2-97af-481a81e13ad2")
@@ -947,7 +948,7 @@ def get_catalog(database_path: str | Path) -> dict[str, Any]:
             "metadata_tables": list(ICE_TABLES),
         }
 
-    connection = duckdb.connect(str(path), read_only=True)
+    connection = connect_read_only(str(path))
     try:
         descriptions = {
             (schema, table_name): (module, priority, description, grain)
@@ -994,7 +995,7 @@ def read_table_metadata(
     allowed_tables = set(ALL_ERP_TABLES)
     if not table_names or not set(table_names).issubset(allowed_tables):
         raise ValueError("Scope contains unknown or empty ERP table selection")
-    connection = duckdb.connect(str(Path(database_path).resolve()), read_only=True)
+    connection = connect_read_only(str(Path(database_path).resolve()))
     try:
         result: dict[str, Any] = {
             "tables": [],

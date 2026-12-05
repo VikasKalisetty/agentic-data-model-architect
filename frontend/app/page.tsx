@@ -21,6 +21,7 @@ import {
   Table2,
   Workflow,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Background,
@@ -34,6 +35,10 @@ import {
   type Node,
   type NodeProps,
 } from "@xyflow/react";
+
+const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
+  ssr: false,
+});
 
 const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000"
@@ -480,7 +485,7 @@ type ArtifactSummary = {
   version: number;
 };
 type ArtifactDetail = ArtifactSummary & {
-  content: Record<string, unknown>;
+  content: Record<string, unknown> | string;
   created_at: string;
 };
 type ProjectSummary = { id: string; name: string; created_at: string };
@@ -618,15 +623,27 @@ const initialNodes: WorkflowFlowNode[] = [
     data: { label: "Record review outcome", status: "not_started" },
   },
   {
+    id: "generate_sql_assets",
+    type: "agent",
+    position: { x: 430, y: 1665 },
+    data: { label: "Generate T-SQL assets", status: "not_started" },
+  },
+  {
+    id: "validate_sql_assets",
+    type: "agent",
+    position: { x: 430, y: 1775 },
+    data: { label: "Validate T-SQL & reconcile", status: "not_started" },
+  },
+  {
     id: "package_workflow",
     type: "task",
-    position: { x: 430, y: 1545 },
+    position: { x: 430, y: 1885 },
     data: { label: "Package scope artifacts", status: "not_started" },
   },
   {
     id: "workflow_end",
     type: "event",
-    position: { x: 455, y: 1655 },
+    position: { x: 455, y: 1995 },
     data: { label: "Complete", status: "not_started" },
   },
 ];
@@ -753,14 +770,26 @@ const initialEdges: Edge[] = [
     type: "smoothstep",
   },
   {
-    id: "preview-to-package",
+    id: "preview-to-sql-generation",
     source: "publish_model_preview",
-    target: "package_workflow",
+    target: "generate_sql_assets",
     type: "smoothstep",
   },
   {
-    id: "decision-to-package",
+    id: "decision-to-sql-generation",
     source: "apply_model_decision",
+    target: "generate_sql_assets",
+    type: "smoothstep",
+  },
+  {
+    id: "sql-generation-to-validation",
+    source: "generate_sql_assets",
+    target: "validate_sql_assets",
+    type: "smoothstep",
+  },
+  {
+    id: "sql-validation-to-package",
+    source: "validate_sql_assets",
     target: "package_workflow",
     type: "smoothstep",
   },
@@ -836,7 +865,7 @@ const navigationItems: NavigationItem[] = [
   { id: "models", label: "Dimensional Models", icon: Layers3, anchor: "dimensional-models" },
   { id: "approvals", label: "Human Approvals", icon: AlertTriangle, anchor: "approval-center" },
   { id: "validation", label: "Join Validation", icon: CircleAlert, anchor: "join-model-validation" },
-  { id: "sql", label: "SQL & Exports", icon: FileCode2, phase: "Phase 7" },
+  { id: "sql", label: "SQL & Exports", icon: FileCode2, anchor: "sql-exports" },
   { id: "settings", label: "Settings", icon: Settings, phase: "Later" },
 ];
 
@@ -854,6 +883,8 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [runStatus, setRunStatus] = useState<RunStatus | null>(null);
+  const [runActionBusy, setRunActionBusy] = useState(false);
+  const [runActionMessage, setRunActionMessage] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [recentRuns, setRecentRuns] = useState<RunSummary[]>([]);
   const [tableProfiles, setTableProfiles] = useState<Record<string, TableProfile>>({});
@@ -874,6 +905,12 @@ export default function Home() {
     useState<DimensionalModel | null>(null);
   const [joinValidation, setJoinValidation] =
     useState<JoinValidationReport | null>(null);
+  const [sqlAssetContents, setSqlAssetContents] = useState<Record<string, string>>({});
+  const [selectedSqlAsset, setSelectedSqlAsset] = useState("create_tables.sql");
+  const [sqlValidationReport, setSqlValidationReport] =
+    useState<Record<string, unknown> | null>(null);
+  const [sqlValidationBusy, setSqlValidationBusy] = useState(false);
+  const [sqlValidationError, setSqlValidationError] = useState<string | null>(null);
   const [approvalRequests, setApprovalRequests] =
     useState<ApprovalRequestSummary[]>([]);
   const [selectedApprovalId, setSelectedApprovalId] = useState<string | null>(null);
@@ -981,8 +1018,7 @@ export default function Home() {
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
-    const sourceArtifacts = artifacts.filter((artifact) =>
-      [
+    const sourceNames = new Set([
         "metadata_catalog.json",
         "table_profiles.json",
         "table_classification.json",
@@ -992,8 +1028,21 @@ export default function Home() {
         "table_grains.json",
         "dimensional_model.json",
         "join_validation_report.json",
-      ].includes(artifact.name),
-    );
+        "create_tables.sql",
+        "transformations.sql",
+        "model_documentation.md",
+        "source_to_target_mapping.json",
+        "sql_validation_report.json",
+      ]);
+    const latestByName = new Map<string, ArtifactSummary>();
+    for (const artifact of artifacts) {
+      if (!sourceNames.has(artifact.name)) continue;
+      const current = latestByName.get(artifact.name);
+      if (!current || artifact.version > current.version) {
+        latestByName.set(artifact.name, artifact);
+      }
+    }
+    const sourceArtifacts = Array.from(latestByName.values());
     if (!runId || sourceArtifacts.length === 0) {
       return () => {
         active = false;
@@ -1058,6 +1107,22 @@ export default function Home() {
             setDimensionalModel(artifact.content as DimensionalModel);
           } else if (artifact.name === "join_validation_report.json") {
             setJoinValidation(artifact.content as JoinValidationReport);
+          } else if (
+            artifact.name === "create_tables.sql" ||
+            artifact.name === "transformations.sql" ||
+            artifact.name === "model_documentation.md"
+          ) {
+            setSqlAssetContents((current) => ({
+              ...current,
+              [artifact.name]: String(artifact.content),
+            }));
+          } else if (artifact.name === "source_to_target_mapping.json") {
+            setSqlAssetContents((current) => ({
+              ...current,
+              [artifact.name]: JSON.stringify(artifact.content, null, 2),
+            }));
+          } else if (artifact.name === "sql_validation_report.json") {
+            setSqlValidationReport(artifact.content as Record<string, unknown>);
           }
         }
       })
@@ -1451,6 +1516,54 @@ export default function Home() {
     }
   }
 
+  async function validateSqlAssets() {
+    const modelArtifact = artifacts.find(
+      (artifact) => artifact.name === "dimensional_model.json",
+    );
+    if (!modelArtifact) {
+      setSqlValidationError("Select a completed run with a persisted model first.");
+      return;
+    }
+    setSqlValidationBusy(true);
+    setSqlValidationError(null);
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/models/${modelArtifact.id}/validate`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            create_tables_sql: sqlAssetContents["create_tables.sql"],
+            transformations_sql: sqlAssetContents["transformations.sql"],
+          }),
+        },
+      );
+      const result = (await response.json()) as {
+        report?: Record<string, unknown>;
+        detail?: string;
+      };
+      if (!response.ok || !result.report) {
+        throw new Error(result.detail ?? "SQL validation failed");
+      }
+      setSqlValidationReport(result.report);
+      if (runId) {
+        const artifactsResponse = await fetch(
+          `${API_BASE_URL}/api/runs/${runId}/artifacts`,
+        );
+        if (!artifactsResponse.ok) {
+          throw new Error("Validation completed but artifacts could not be refreshed.");
+        }
+        setArtifacts((await artifactsResponse.json()) as ArtifactSummary[]);
+      }
+    } catch (reason) {
+      setSqlValidationError(
+        reason instanceof Error ? reason.message : "SQL validation failed",
+      );
+    } finally {
+      setSqlValidationBusy(false);
+    }
+  }
+
   async function startRun() {
     setBusy(true);
     setError(null);
@@ -1467,6 +1580,9 @@ export default function Home() {
     setTableGrains(null);
     setDimensionalModel(null);
     setJoinValidation(null);
+    setSqlAssetContents({});
+    setSqlValidationReport(null);
+    setSqlValidationError(null);
     setSelectedSourceTable(null);
     setSelectedBranches({});
     setInspectorSelection(null);
@@ -1504,6 +1620,9 @@ export default function Home() {
         throw new Error(run.detail ?? "Could not start workflow");
       }
       setRunId(run.run_id);
+      setSqlAssetContents({});
+      setSqlValidationReport(null);
+      setSqlValidationError(null);
       setRunStatus("queued");
       setActiveNavigation("runs");
       window.setTimeout(
@@ -1708,6 +1827,104 @@ export default function Home() {
     }
   }
 
+  async function loadRunEventHistory(targetRunId: string) {
+    let afterEventId = 0;
+    let hasMore = true;
+    let run: RunSummary | null = null;
+    const events: ActivityEvent[] = [];
+
+    while (hasMore) {
+      const response = await fetch(
+        `${API_BASE_URL}/api/runs/${targetRunId}/history?after_event_id=${afterEventId}&limit=500`,
+      );
+      if (!response.ok) {
+        throw new Error("Unable to load workflow event history");
+      }
+      const page = (await response.json()) as {
+        run: RunSummary;
+        events: ActivityEvent[];
+        next_after_event_id: number;
+        has_more: boolean;
+      };
+      run = page.run;
+      events.push(...page.events);
+      hasMore = page.has_more;
+      if (hasMore && page.next_after_event_id === afterEventId) {
+        throw new Error("Workflow event history pagination did not advance");
+      }
+      afterEventId = page.next_after_event_id;
+    }
+
+    if (!run) {
+      throw new Error("Workflow event history did not include run details");
+    }
+    return { run, events, afterEventId };
+  }
+
+  async function cancelCurrentRun() {
+    if (!runId) return;
+    setRunActionBusy(true);
+    setRunActionMessage(null);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/runs/${runId}/cancel`, {
+        method: "POST",
+      });
+      const result = (await response.json()) as {
+        status?: string;
+        detail?: string;
+      };
+      if (!response.ok) {
+        throw new Error(result.detail ?? "Could not cancel workflow");
+      }
+      setRunActionMessage(
+        result.status === "cancellation_requested"
+          ? "Cancellation requested; waiting for the workflow to stop."
+          : "Workflow cancelled.",
+      );
+      await refreshRunApprovals(runId);
+      const runsResponse = await fetch(`${API_BASE_URL}/api/runs?limit=5`);
+      if (runsResponse.ok) {
+        setRecentRuns((await runsResponse.json()) as RunSummary[]);
+      }
+    } catch (reason) {
+      setRunActionMessage(
+        reason instanceof Error ? reason.message : "Could not cancel workflow",
+      );
+    } finally {
+      setRunActionBusy(false);
+    }
+  }
+
+  async function retryFailedNode() {
+    if (!runId) return;
+    const failedNode = nodes.find((node) => node.data.status === "failed");
+    if (!failedNode) return;
+    setRunActionBusy(true);
+    setRunActionMessage(null);
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/runs/${runId}/nodes/${failedNode.id}/retry`,
+        { method: "POST" },
+      );
+      const result = (await response.json()) as { detail?: string };
+      if (!response.ok) {
+        throw new Error(result.detail ?? "Could not retry failed node");
+      }
+      const runResponse = await fetch(`${API_BASE_URL}/api/runs/${runId}`);
+      if (!runResponse.ok) {
+        throw new Error("Retry was queued, but the workflow could not be reloaded.");
+      }
+      await loadRun((await runResponse.json()) as RunSummary);
+      setRunActionMessage(`Retry queued for ${failedNode.data.label}.`);
+    } catch (reason) {
+      setRunActionMessage(
+        reason instanceof Error ? reason.message : "Could not retry failed node",
+      );
+    } finally {
+      setRunActionBusy(false);
+    }
+  }
+
   async function loadRun(run: RunSummary) {
     sourceRef.current?.close();
     setRunId(run.id);
@@ -1729,10 +1946,14 @@ export default function Home() {
     setTableGrains(null);
     setDimensionalModel(null);
     setJoinValidation(null);
+    setSqlAssetContents({});
+    setSqlValidationReport(null);
+    setSqlValidationError(null);
     setSelectedSourceTable(null);
     setSelectedBranches({});
     setError(null);
     setApprovalMessage(null);
+    setRunActionMessage(null);
     setNodes(initialNodes.map((node) => ({ ...node, data: { ...node.data } })));
     setActiveNavigation("runs");
     window.setTimeout(
@@ -1762,6 +1983,8 @@ export default function Home() {
       const runArtifacts = (await artifactsResponse.json()) as ArtifactSummary[];
       const runApprovals =
         (await approvalsResponse.json()) as ApprovalRequestSummary[];
+      const history = await loadRunEventHistory(run.id);
+      setRunStatus(history.run.status);
       setApprovalRequests((current) => [
         ...current.filter((approval) => approval.run_id !== run.id),
         ...runApprovals,
@@ -1788,37 +2011,25 @@ export default function Home() {
         ),
       );
 
+      setActivity(history.events);
+      setSelectedBranches(
+        Object.fromEntries(
+          history.events
+            .filter((event) => event.type === "branch_selected")
+            .map((event) => [
+              String(event.payload.gateway_node),
+              String(event.payload.selected_node),
+            ]),
+        ),
+      );
+
       if (
-        run.status === "completed" ||
-        run.status === "failed" ||
-        run.status === "cancelled"
+        history.run.status !== "completed" &&
+        history.run.status !== "failed" &&
+        history.run.status !== "cancelled"
       ) {
-        const eventsResponse = await fetch(
-          `${API_BASE_URL}/api/runs/${run.id}/events`,
-        );
-        if (!eventsResponse.ok) {
-          throw new Error("Unable to load workflow event history");
-        }
-        const eventText = await eventsResponse.text();
-        const events = [...eventText.matchAll(/^data: (.+)$/gm)].map(
-          (match) => JSON.parse(match[1]) as ActivityEvent,
-        );
-        setActivity(events);
-        setSelectedBranches(
-          Object.fromEntries(
-            events
-              .filter((event) => event.type === "branch_selected")
-              .map((event) => [
-                String(event.payload.gateway_node),
-                String(event.payload.selected_node),
-              ]),
-          ),
-        );
-      } else {
-        setArtifacts([]);
-        setArtifactRefs({});
         const eventSource = new EventSource(
-          `${API_BASE_URL}/api/runs/${run.id}/events`,
+          `${API_BASE_URL}/api/runs/${run.id}/events?after_event_id=${history.afterEventId}`,
         );
         sourceRef.current = eventSource;
         eventSource.onmessage = (message) => {
@@ -1868,6 +2079,27 @@ export default function Home() {
     (total, table) => total + (table.row_count ?? 0),
     0,
   );
+  const modelArtifact = artifacts.find(
+    (artifact) => artifact.name === "dimensional_model.json",
+  );
+  const selectedAssetArtifact = artifacts.find(
+    (artifact) => artifact.name === selectedSqlAsset,
+  );
+  const sqlValidationStatus =
+    typeof sqlValidationReport?.overall_status === "string"
+      ? sqlValidationReport.overall_status
+      : null;
+  const staticValidation = sqlValidationReport?.static_tsql_validation as
+    | Record<string, unknown>
+    | undefined;
+  const duckdbReconciliation = sqlValidationReport?.duckdb_reconciliation as
+    | Record<string, unknown>
+    | undefined;
+  const failedNode = nodes.find((node) => node.data.status === "failed");
+  const canCancelRun =
+    runStatus === "queued" ||
+    runStatus === "running" ||
+    runStatus === "waiting_for_approval";
 
   return (
     <main className="min-h-screen bg-[#090e1a] text-slate-100">
@@ -3342,6 +3574,135 @@ export default function Home() {
                 </p>
               )}
             </section>
+            <section
+              id="sql-exports"
+              className="scroll-mt-24 rounded-2xl border border-white/10 bg-[#101827] p-5 sm:p-6"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                    Phase 7 · SQL generation and export
+                  </p>
+                  <h2 className="mt-2 text-lg font-semibold">SQL &amp; exports</h2>
+                  <p className="mt-1 max-w-2xl text-[10px] leading-5 text-slate-500">
+                    Edit generated assets, validate SQL against the static T-SQL
+                    contract, and reconcile source measures with read-only DuckDB checks.
+                  </p>
+                </div>
+                <span className="rounded-md border border-amber-300/20 bg-amber-300/[0.04] px-2.5 py-1.5 text-[10px] font-medium text-amber-200">
+                  Generated (Not Executed on Live SQL Server)
+                </span>
+              </div>
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                {[
+                  "create_tables.sql",
+                  "transformations.sql",
+                  "model_documentation.md",
+                  "source_to_target_mapping.json",
+                ].map((assetName) => (
+                  <button
+                    key={assetName}
+                    type="button"
+                    onClick={() => setSelectedSqlAsset(assetName)}
+                    className={`rounded-md border px-2.5 py-1.5 font-mono text-[9px] transition ${
+                      selectedSqlAsset === assetName
+                        ? "border-blue-300/30 bg-blue-300/10 text-blue-100"
+                        : "border-white/10 text-slate-400 hover:bg-white/[0.04]"
+                    }`}
+                  >
+                    {assetName}
+                  </button>
+                ))}
+                <div className="ml-auto flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={sqlValidationBusy || !modelArtifact}
+                    onClick={() => void validateSqlAssets()}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-blue-300/20 bg-blue-300/10 px-3 py-1.5 text-[10px] text-blue-100 hover:bg-blue-300/15 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <RefreshCw size={12} className={sqlValidationBusy ? "animate-spin" : ""} />
+                    {sqlValidationBusy ? "Validating..." : "Validate & save SQL"}
+                  </button>
+                  {selectedAssetArtifact && (
+                    <a
+                      href={`${API_BASE_URL}/api/artifacts/${selectedAssetArtifact.id}/download`}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-white/10 px-3 py-1.5 text-[10px] text-slate-300 hover:bg-white/[0.04]"
+                    >
+                      <Download size={12} /> Download file
+                    </a>
+                  )}
+                  {modelArtifact && (
+                    <a
+                      href={`${API_BASE_URL}/api/models/${modelArtifact.id}/export`}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-emerald-300/20 bg-emerald-300/[0.06] px-3 py-1.5 text-[10px] text-emerald-200 hover:bg-emerald-300/10"
+                    >
+                      <Download size={12} /> Download ZIP
+                    </a>
+                  )}
+                </div>
+              </div>
+              <div className="mt-3 overflow-hidden rounded-xl border border-white/10">
+                <MonacoEditor
+                  height="520px"
+                  theme="vs-dark"
+                  language={
+                    selectedSqlAsset.endsWith(".json")
+                      ? "json"
+                      : selectedSqlAsset.endsWith(".md")
+                        ? "markdown"
+                        : "sql"
+                  }
+                  value={sqlAssetContents[selectedSqlAsset] ?? ""}
+                  onChange={(value) =>
+                    setSqlAssetContents((current) => ({
+                      ...current,
+                      [selectedSqlAsset]: value ?? "",
+                    }))
+                  }
+                  options={{
+                    automaticLayout: true,
+                    fontSize: 12,
+                    minimap: { enabled: false },
+                    readOnly: !sqlAssetContents[selectedSqlAsset],
+                    scrollBeyondLastLine: false,
+                    wordWrap: "on",
+                  }}
+                />
+              </div>
+              {!modelArtifact && (
+                <p className="mt-3 rounded-lg border border-dashed border-white/10 px-3 py-3 text-center text-xs text-slate-500">
+                  Complete a workflow run to generate model SQL and exports.
+                </p>
+              )}
+              {sqlValidationError && (
+                <p role="alert" className="mt-3 text-xs text-rose-200">
+                  {sqlValidationError}
+                </p>
+              )}
+              {sqlValidationStatus && (
+                <div className="mt-4 rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
+                  <div className="flex flex-wrap items-center gap-3 text-[10px]">
+                    <span className="font-semibold uppercase tracking-wider text-slate-500">
+                      Validation
+                    </span>
+                    <span className="capitalize text-slate-200">{sqlValidationStatus}</span>
+                    <span className="text-slate-500">
+                      Static T-SQL: {String(staticValidation?.status ?? "unknown")}
+                    </span>
+                    <span className="text-slate-500">
+                      Local DuckDB: {String(duckdbReconciliation?.status ?? "unknown")}
+                    </span>
+                  </div>
+                  <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words text-[9px] leading-4 text-slate-400">
+                    {JSON.stringify(sqlValidationReport, null, 2)}
+                  </pre>
+                </div>
+              )}
+              <p className="mt-3 text-[9px] leading-4 text-slate-600">
+                T-SQL is parsed statically; reconciliation queries run read-only against
+                the embedded DuckDB sample. No generated SQL is executed on SQL Server.
+              </p>
+            </section>
           </section>
 
           <aside id="workflow-runs" ref={workflowRef} className="scroll-mt-24 space-y-6">
@@ -3411,6 +3772,35 @@ export default function Home() {
                     runStatus === "waiting_for_approval" ? "text-amber-200" :
                     runStatus === "cancelled" ? "text-slate-500" : "text-blue-300"
                   }`}>{runStatus.replaceAll("_", " ")}</span>
+                </div>
+              )}
+              {runId && (
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {canCancelRun && (
+                    <button
+                      type="button"
+                      onClick={() => void cancelCurrentRun()}
+                      disabled={runActionBusy}
+                      className="rounded-lg border border-red-400/20 bg-red-400/10 px-3 py-2 text-xs font-medium text-red-200 transition hover:bg-red-400/20 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Cancel run
+                    </button>
+                  )}
+                  {runStatus === "failed" && failedNode && (
+                    <button
+                      type="button"
+                      onClick={() => void retryFailedNode()}
+                      disabled={runActionBusy}
+                      className="rounded-lg border border-blue-400/20 bg-blue-400/10 px-3 py-2 text-xs font-medium text-blue-200 transition hover:bg-blue-400/20 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Retry {failedNode.data.label}
+                    </button>
+                  )}
+                  {runActionMessage && (
+                    <p className="text-xs text-slate-400" role="status">
+                      {runActionMessage}
+                    </p>
+                  )}
                 </div>
               )}
               {artifacts.length > 0 && (

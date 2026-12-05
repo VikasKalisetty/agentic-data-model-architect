@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -10,6 +11,8 @@ from app.core.config import settings
 from app.db.session import initialize_database
 from app.workflows.demo import create_demo_graph
 
+logger = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
@@ -20,14 +23,23 @@ async def lifespan(application: FastAPI):
         await checkpointer.setup()
         application.state.workflow_graph = create_demo_graph(checkpointer)
         application.state.run_tasks = set()
+        application.state.run_tasks_by_id = {}
         try:
             yield
         finally:
-            if application.state.run_tasks:
-                await asyncio.gather(
-                    *application.state.run_tasks,
-                    return_exceptions=True,
-                )
+            tasks = list(application.state.run_tasks)
+            for task in tasks:
+                task.cancel()
+            if tasks:
+                try:
+                    await asyncio.wait_for(
+                        asyncio.gather(*tasks, return_exceptions=True),
+                        timeout=10,
+                    )
+                except TimeoutError:
+                    logger.warning(
+                        "Workflow tasks did not stop within the shutdown grace period"
+                    )
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)

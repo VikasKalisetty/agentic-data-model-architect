@@ -518,6 +518,7 @@ Example workflow / HITL SSE payloads:
 - `GET /api/runs/{run_id}`
 - `GET /api/runs/{run_id}/workflow`
 - `GET /api/runs/{run_id}/events` (SSE)
+- `GET /api/runs/{run_id}/history` (paginated persisted event replay)
 - `POST /api/runs/{run_id}/cancel`
 - `POST /api/runs/{run_id}/nodes/{node_id}/retry`
 
@@ -761,7 +762,7 @@ agentic-data-model-architect/
 
 Work in phases, keep the app runnable after each phase, and test each phase before moving on.
 
-**Sequencing note:** The default remains Phase 0 through Phase 8 in order. If an explicitly requested phase is implemented out of order, verify its prerequisites and integration contracts, test the boundary with already-completed phases, and then continue in the documented order. In this repository, Phase 2 (sample data, persistence, API, and SSE workflow) was completed before Phase 1 (workspace UI); Phase 1 was subsequently integrated against those APIs. No persistence migration was required. Phases 1-6 are now complete; Phase 7 is next.
+**Sequencing note:** The default remains Phase 0 through Phase 8 in order. If an explicitly requested phase is implemented out of order, verify its prerequisites and integration contracts, test the boundary with already-completed phases, and then continue in the documented order. In this repository, Phase 2 (sample data, persistence, API, and SSE workflow) was completed before Phase 1 (workspace UI); Phase 1 was subsequently integrated against those APIs. No persistence migration was required. Phases 1-8 are now complete.
 
 ## Phase 0 — Project foundation
 - Inspect existing repository before changing files.
@@ -849,9 +850,13 @@ Acceptance:
 - Generated T-SQL is clearly badged as Generated (Not Executed on Live SQL Server) alongside static and local reconciliation results.
 - Exports bundle SQL, JSON artifacts, and Markdown documentation.
 
+Implementation: Complete. Workflow version `1.5.0` generates versioned `create_tables.sql`, `transformations.sql`, `model_documentation.md`, and `source_to_target_mapping.json` only after the model review/approval branch and independent preview have both completed. Facts remain at verified native grain; common-grain comparisons independently aggregate each fact source before joining to the `PODetail` base. Static SQLGlot parsing checks T-SQL syntax, explicit projections, destructive patterns, and generated target-column completeness. A separate read-only DuckDB reconciliation checks source profiles, verified grain uniqueness, additive/weighted measures, common-grain row preservation, and orphan groups. The report distinguishes warning findings from failures and explicitly records that generated T-SQL was not executed against SQL Server. Screen 10 provides Monaco editing, save-and-validate, individual downloads, and a ZIP containing the latest run JSON, SQL, and Markdown artifacts. Project/model listing, SQL retrieval, validation, and ZIP export APIs are available; integration tests cover approval gating, T-SQL parsing, edited SQL validation, raw SQL downloads, and ZIP contents.
+
 ## Phase 8 — Hardening, tests & deployment docs
 - Add retries, cancellation, timeouts, SSE reconnect safety, and workflow replay/history.
 - Complete automated test suite and update `README.md` with local run and Vercel + backend deployment steps.
+
+Implementation: Complete. Workflow invocations have a configurable timeout, read-only DuckDB queries are interrupted at a configurable per-query timeout, active run tasks can be cancelled and are cancelled gracefully on shutdown, and failed graph nodes can be retried from their LangGraph checkpoint up to `MAX_NODE_RETRIES`. Persisted run history is paginated, SSE supports query cursors and `Last-Event-ID` reconnects, and the workflow screen restores history before subscribing for newer events. Focused integration tests cover active cancellation, workflow and DuckDB query timeout events, checkpoint retry without replaying upstream nodes, retry limits, paginated history, and SSE cursor behavior. Deployment instructions in the README use Vercel for the frontend and a single long-running backend process with persistent storage for SQLite metadata/checkpoints and the DuckDB sample. Vercel serverless functions are not suitable for workflow execution.
 
 ---
 
