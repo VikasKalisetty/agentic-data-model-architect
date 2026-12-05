@@ -78,3 +78,27 @@ class HealthResponse(BaseModel):
 
 class RunCreate(BaseModel):
     pass
+
+
+class ApprovalDecisionRequest(BaseModel):
+    action: Literal["approve", "reject", "choose_alternative"]
+    approver: str = Field(default="local_reviewer", min_length=1, max_length=120)
+    alternative: (
+        Literal[
+            "keep_facts_separate",
+            "aggregate_independent_facts",
+        ]
+        | None
+    ) = None
+    comment: str = Field(default="", max_length=2000)
+
+    @model_validator(mode="after")
+    def validate_decision(self) -> "ApprovalDecisionRequest":
+        self.approver = self.approver.strip()
+        if not self.approver:
+            raise ValueError("Approver cannot be blank")
+        if self.action == "choose_alternative" and self.alternative is None:
+            raise ValueError("Choose an alternative before submitting this action")
+        if self.action != "choose_alternative" and self.alternative is not None:
+            raise ValueError("Alternative is only valid for choose_alternative")
+        return self

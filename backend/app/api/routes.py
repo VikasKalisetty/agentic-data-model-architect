@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -12,7 +13,14 @@ from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import select
 
 from app.core.config import settings
-from app.db.models import Artifact, Project, WorkflowEvent, WorkflowRun
+from app.db.models import (
+    ApprovalDecision,
+    ApprovalRequest,
+    Artifact,
+    Project,
+    WorkflowEvent,
+    WorkflowRun,
+)
 from app.db.session import SessionLocal
 from app.sample_erp.catalog import ALL_ERP_TABLES
 from app.sample_erp.seed import (
@@ -21,12 +29,18 @@ from app.sample_erp.seed import (
     seed_sample_database,
 )
 from app.schemas.api import (
+    ApprovalDecisionRequest,
     ProjectCreate,
     ProjectScope,
     ScopeUpdate,
     table_names_for_scope,
 )
-from app.workflows.demo import WORKFLOW_EDGES, WORKFLOW_NODES, execute_run
+from app.workflows.demo import (
+    WORKFLOW_EDGES,
+    WORKFLOW_NODES,
+    execute_run,
+    resume_run,
+)
 
 router = APIRouter(prefix="/api")
 TERMINAL_RUN_STATUSES = {"completed", "failed", "cancelled"}
@@ -52,6 +66,41 @@ def _run_dict(run: WorkflowRun) -> dict[str, Any]:
         "created_at": run.created_at.isoformat(),
         "updated_at": run.updated_at.isoformat(),
     }
+
+
+def _approval_dict(
+    approval: ApprovalRequest,
+    decision: ApprovalDecision | None = None,
+) -> dict[str, Any]:
+    request_payload = json.loads(approval.request_json)
+    request_payload.update(
+        {
+            "id": approval.id,
+            "run_id": approval.run_id,
+            "node_id": approval.node_id,
+            "status": approval.status,
+            "risk_level": approval.risk_level,
+            "title": approval.title,
+            "summary": approval.summary,
+            "artifact_id": approval.artifact_id,
+            "artifact_version": approval.artifact_version,
+            "evaluation_cycle": approval.evaluation_cycle,
+            "created_at": approval.created_at.isoformat(),
+            "updated_at": approval.updated_at.isoformat(),
+        }
+    )
+    if decision is not None:
+        request_payload["decision"] = {
+            "id": decision.id,
+            "approver": decision.approver,
+            "action": decision.action,
+            "alternative": decision.alternative,
+            "comment": decision.comment,
+            "artifact_version": decision.artifact_version,
+            "resulting_state": json.loads(decision.resulting_state_json),
+            "created_at": decision.created_at.isoformat(),
+        }
+    return request_payload
 
 
 def _require_project(session: Any, project_id: str) -> Project:
@@ -251,6 +300,186 @@ async def list_runs(limit: int = Query(default=5, ge=1, le=50)) -> list[dict[str
             select(WorkflowRun).order_by(WorkflowRun.created_at.desc()).limit(limit)
         ).all()
         return [_run_dict(run) for run in runs]
+
+
+@router.get("/approvals")
+async def list_approvals(
+    status: str = Query(
+        default="pending",
+        pattern="^(pending|approved|rejected|alternative_selected|cancelled|all)$",
+    ),
+    limit: int = Query(default=50, ge=1, le=100),
+    run_id: str | None = None,
+) -> list[dict[str, Any]]:
+    with SessionLocal() as session:
+        statement = select(ApprovalRequest).order_by(ApprovalRequest.created_at.desc())
+        if status != "all":
+            statement = statement.where(ApprovalRequest.status == status)
+        if run_id is not None:
+            statement = statement.where(ApprovalRequest.run_id == run_id)
+        approvals = session.scalars(statement.limit(limit)).all()
+        return [
+            _approval_dict(
+                approval,
+                session.scalar(
+                    select(ApprovalDecision).where(
+                        ApprovalDecision.approval_request_id == approval.id
+                    )
+                ),
+            )
+            for approval in approvals
+        ]
+
+
+@router.get("/approvals/{approval_id}")
+async def get_approval(approval_id: str) -> dict[str, Any]:
+    with SessionLocal() as session:
+        approval = session.get(ApprovalRequest, approval_id)
+        if approval is None:
+            raise HTTPException(status_code=404, detail="Approval request not found")
+        decision = session.scalar(
+            select(ApprovalDecision).where(
+                ApprovalDecision.approval_request_id == approval_id
+            )
+        )
+        return _approval_dict(approval, decision)
+
+
+@router.post("/approvals/{approval_id}/decision", status_code=202)
+async def decide_approval(
+    approval_id: str,
+    payload: ApprovalDecisionRequest,
+    request: Request,
+) -> dict[str, Any]:
+    with SessionLocal() as session:
+        approval = session.get(ApprovalRequest, approval_id)
+        if approval is None:
+            raise HTTPException(status_code=404, detail="Approval request not found")
+        if approval.status != "pending":
+            raise HTTPException(
+                status_code=409,
+                detail="Approval request has already been resolved",
+            )
+        run = session.get(WorkflowRun, approval.run_id)
+        if run is None:
+            raise HTTPException(status_code=409, detail="Approval run no longer exists")
+        if run.status != "waiting_for_approval":
+            raise HTTPException(
+                status_code=409,
+                detail="Workflow is not paused for this approval",
+            )
+        approval.status = {
+            "approve": "approved",
+            "reject": "rejected",
+            "choose_alternative": "alternative_selected",
+        }[payload.action]
+        decision = ApprovalDecision(
+            approval_request_id=approval.id,
+            approver=payload.approver,
+            action=payload.action,
+            alternative=payload.alternative,
+            comment=payload.comment,
+            artifact_version=approval.artifact_version,
+            resulting_state_json=json.dumps({"status": "resume_queued"}),
+        )
+        session.add(decision)
+        session.commit()
+        decision_id = decision.id
+        run_id = approval.run_id
+        decision_event = {
+            "approval_request_id": approval.id,
+            "decision_id": decision_id,
+            "action": payload.action,
+            "alternative": payload.alternative,
+            "approver": payload.approver,
+            "artifact_version": approval.artifact_version,
+            "status": "recorded",
+        }
+
+    with SessionLocal() as session:
+        session.add(
+            WorkflowEvent(
+                run_id=run_id,
+                event_type="approval_decision",
+                payload_json=json.dumps(decision_event),
+            )
+        )
+        session.commit()
+
+    task = asyncio.create_task(
+        resume_run(
+            run_id,
+            request.app.state.workflow_graph,
+            decision_id,
+            {
+                "approval_request_id": approval_id,
+                "action": payload.action,
+                "alternative": payload.alternative,
+                "approver": payload.approver,
+                "comment": payload.comment,
+                "artifact_version": decision_event["artifact_version"],
+            },
+        )
+    )
+    request.app.state.run_tasks.add(task)
+    task.add_done_callback(request.app.state.run_tasks.discard)
+    return {
+        "approval_request_id": approval_id,
+        "decision_id": decision_id,
+        "decision_status": "recorded",
+        "workflow_status": "waiting_for_approval",
+        "resume_status": "queued",
+    }
+
+
+@router.post("/approvals/{approval_id}/cancel")
+async def cancel_approval_run(approval_id: str) -> dict[str, Any]:
+    with SessionLocal() as session:
+        approval = session.get(ApprovalRequest, approval_id)
+        if approval is None:
+            raise HTTPException(status_code=404, detail="Approval request not found")
+        if approval.status != "pending":
+            raise HTTPException(
+                status_code=409,
+                detail="Only a pending approval can be cancelled",
+            )
+        run = session.get(WorkflowRun, approval.run_id)
+        if run is None or run.status != "waiting_for_approval":
+            raise HTTPException(
+                status_code=409,
+                detail="Workflow is not paused for this approval",
+            )
+        approval.status = "cancelled"
+        run.status = "cancelled"
+        run.updated_at = datetime.now(UTC)
+        for node_id in (
+            "await_model_approval",
+            "apply_model_decision",
+            "package_workflow",
+            "workflow_end",
+        ):
+            session.add(
+                WorkflowEvent(
+                    run_id=run.id,
+                    event_type="node_status",
+                    payload_json=json.dumps(
+                        {"node_id": node_id, "status": "cancelled"}
+                    ),
+                )
+            )
+        session.add(
+            WorkflowEvent(
+                run_id=run.id,
+                event_type="run_status",
+                payload_json=json.dumps({"status": "cancelled"}),
+            )
+        )
+        session.commit()
+        return {
+            "approval_request_id": approval.id,
+            "run_id": run.id,
+            "status": "cancelled",
+        }
 
 
 @router.get("/runs/{run_id}/workflow")

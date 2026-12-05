@@ -761,7 +761,7 @@ agentic-data-model-architect/
 
 Work in phases, keep the app runnable after each phase, and test each phase before moving on.
 
-**Sequencing note:** The default remains Phase 0 through Phase 8 in order. If an explicitly requested phase is implemented out of order, verify its prerequisites and integration contracts, test the boundary with already-completed phases, and then continue in the documented order. In this repository, Phase 2 (sample data, persistence, API, and SSE workflow) was completed before Phase 1 (workspace UI); Phase 1 was subsequently integrated against those APIs. No persistence migration was required. Phases 1-4 are now complete; Phase 5 is next.
+**Sequencing note:** The default remains Phase 0 through Phase 8 in order. If an explicitly requested phase is implemented out of order, verify its prerequisites and integration contracts, test the boundary with already-completed phases, and then continue in the documented order. In this repository, Phase 2 (sample data, persistence, API, and SSE workflow) was completed before Phase 1 (workspace UI); Phase 1 was subsequently integrated against those APIs. No persistence migration was required. Phases 1-6 are now complete; Phase 7 is next.
 
 ## Phase 0 — Project foundation
 - Inspect existing repository before changing files.
@@ -827,6 +827,8 @@ Acceptance:
 - Every fact declares an explicit grain; raw facts are never silently merged.
 - Optional child absences do not drop parent/detail records.
 
+Implementation: Complete. Workflow version `1.3.0` persists `table_grains.json` and `dimensional_model.json`. Grain hints are cross-checked against SQL-verified business keys and relationship cardinalities. The model proposes separate purchase-order-line, purchase-order-release, receipt, AP-invoice-line, inventory-transaction, and inventory-bin-snapshot facts; conformed dimensions; role-playing date roles; SCD strategies; source lineage; and warnings. Dimension lookups require verified non-fan-out relationship paths. Related child facts are reconciled only after separate aggregation, with left-join semantics preserving the PO-line base. Screen 8 reads these artifacts and presents an interactive constellation canvas. No warehouse table or SQL transformation is materialized or claimed as executed.
+
 ## Phase 6 — Join validation & LangGraph HITL checkpoint/resume
 - Implement Join Cardinality & Fan-out Validation Agent running real SQL join simulations in DuckDB.
 - Implement risk policy gateway and LangGraph durable checkpoint interrupts.
@@ -835,6 +837,8 @@ Acceptance:
 Acceptance:
 - High-risk ambiguity (e.g., cross-fact fan-out or ambiguous join path) pauses the affected branch while allowing independent branches to proceed.
 - Approving or choosing an alternative in Screen 5 persists the audit record and resumes LangGraph from the checkpoint without rerunning upstream agents.
+
+Implementation: Complete. Workflow version `1.4.0` validates verified dimension joins and diagnostic raw independent-fact pairs with read-only DuckDB SQL, recording uniqueness, cardinality, matched/unmatched rows, fan-out, distinct grain counts, duplicate groups, M:N detection, and measure reconciliation in `join_validation_report.json`. High-risk findings create a persisted SQLite approval request and interrupt the LangGraph run; the independent model-preview branch completes while packaging remains blocked. Approval, alternative selection, rejection/re-evaluation, and paused-run cancellation use the approval APIs. Decisions persist approver, action, alternative, comment, evidence version, timestamp, and resulting resume state. Rejection produces versioned re-validation evidence without rerunning upstream model work. Screens 5 and 9 display pending approvals, evidence, decisions, SQL, and validation findings. The P1 and full-scope workflow tests verify checkpoint pause/resume, fan-out detection, branch completion, and rejection behavior. No T-SQL is executed against SQL Server.
 
 ## Phase 7 — T-SQL generation, validation & exports
 - Implement SQL Generation Agent outputting T-SQL DDL, transformations, documentation, and lineage mapping.

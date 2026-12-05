@@ -198,6 +198,244 @@ type RelationshipCompletenessArtifact = {
 };
 type RelationshipCompletenessSummary =
   RelationshipCompletenessArtifact["summary"];
+type GrainTable = {
+  schema: string;
+  name: string;
+  module: string | null;
+  priority: number | null;
+  row_count: number | null;
+  grain: string | null;
+  grain_category: string;
+  business_key: string[] | null;
+  grain_verified: boolean;
+  confidence: string;
+  warnings: string[];
+};
+type TableGrainsArtifact = {
+  tables: GrainTable[];
+  independent_child_processes: Array<{
+    parent_table: string;
+    child_tables: string[];
+    relationship_ids: string[];
+  }>;
+  warnings: Array<{ type: string; message: string }>;
+  summary: {
+    tables_classified: number;
+    verified_grains: number;
+    unverified_grains: number;
+    grain_warnings: number;
+  };
+};
+type ModelWarning = {
+  type: string;
+  model_object?: string;
+  message: string;
+};
+type ModelFactDimension = {
+  name: string;
+  role: string;
+  source_table: string;
+  source_column?: string;
+  lookup_path: Array<{ from_table: string; to_table: string }>;
+  surrogate_key?: string;
+};
+type ModelMeasure = {
+  name: string;
+  source_column?: string;
+  source_expression?: string;
+  aggregation: string;
+  additivity: string;
+  weight_column?: string;
+};
+type ModelFact = {
+  name: string;
+  source_table: string;
+  status: string;
+  grain: string | null;
+  grain_category: string;
+  grain_verified: boolean;
+  source_business_key_columns: string[] | null;
+  surrogate_key: { name: string; data_type: string; generation: string };
+  measures: ModelMeasure[];
+  dimensions: ModelFactDimension[];
+  degenerate_dimensions: string[];
+  optional_child_findings: Array<{
+    child_table: string;
+    optionality: string;
+    parent_without_children: number;
+    orphan_child_rows: number;
+    safe_strategy: string;
+  }>;
+  preservation_policy: string;
+  source_to_target_lineage: Array<Record<string, unknown>>;
+};
+type ModelDimension = {
+  name: string;
+  source_table: string | null;
+  status: string;
+  grain: string;
+  business_key_columns: string[];
+  surrogate_key: { name: string; data_type: string; generation: string };
+  scd_strategy: string;
+  scd_attributes: string[];
+  source_columns: string[];
+  role_playing_roles?: Array<{
+    fact_name: string;
+    role: string;
+    label: string;
+    source_table: string;
+    source_column: string;
+    date_key: string;
+  }>;
+  conformed: boolean;
+};
+type DimensionalModel = {
+  model_name: string;
+  model_version: string;
+  execution_status: string;
+  facts: ModelFact[];
+  dimensions: ModelDimension[];
+  out_of_scope_facts: Array<{ name: string; source_table: string; status: string }>;
+  out_of_scope_dimensions: Array<{
+    name: string;
+    source_table: string;
+    status: string;
+  }>;
+  role_playing_dimensions: Array<{
+    fact_name: string;
+    role: string;
+    label: string;
+    source_table: string;
+    source_column: string;
+    lookup_path: Array<{ from_table: string; to_table: string }>;
+  }>;
+  constellation_edges: Array<{
+    fact_name: string;
+    dimension_name: string;
+    role: string;
+    lookup_path: Array<{ from_table: string; to_table: string }>;
+  }>;
+  common_grain_reconciliation: {
+    status: string;
+    grain: string | null;
+    key_columns: string[];
+    fact_sources: Array<{
+      fact_name: string;
+      source_table: string;
+      group_by: string[];
+      measures: string[];
+      already_at_common_grain: boolean;
+    }>;
+    strategy: string;
+    preserves_parent_rows_without_children: boolean;
+    no_child_rows_are_synthesized: boolean;
+  };
+  warnings: ModelWarning[];
+  summary: {
+    fact_count: number;
+    dimension_count: number;
+    role_playing_date_count: number;
+    warning_count: number;
+    separate_fact_processes: number;
+  };
+};
+type JoinRelationshipCheck = {
+  id: string;
+  parent_table: string;
+  child_table: string;
+  expected_cardinality: string;
+  parent_is_unique: boolean;
+  matching_child_rows: number;
+  unmatched_child_rows: number;
+  parent_without_children: number;
+  child_to_parent_fan_out_ratio: number | null;
+  parent_to_child_fan_out_ratio: number | null;
+  risk_level: "low" | "medium" | "high";
+  risk_summary: string;
+  sql: string;
+};
+type CrossFactSimulation = {
+  id: string;
+  left_fact: string;
+  right_fact: string;
+  left_table: string;
+  right_table: string;
+  join_columns: string[];
+  input_row_count: number;
+  right_input_row_count: number;
+  joined_row_count: number;
+  matched_join_row_count: number;
+  fan_out_ratio: number | null;
+  distinct_grain_key_count_after: number;
+  duplicate_key_groups: Record<string, number>;
+  unmatched_records: Record<string, number>;
+  many_to_many: boolean;
+  risk_level: "low" | "medium" | "high";
+  risk_summary: string;
+  measure_reconciliation: Array<{
+    left_measure: string;
+    left_source_total: number | null;
+    left_joined_total: number | null;
+    left_measure_changed: boolean;
+    right_measure: string;
+    right_source_total: number | null;
+    right_joined_total: number | null;
+    right_measure_changed: boolean;
+  }>;
+  sql: string;
+};
+type JoinValidationReport = {
+  source: string;
+  status: string;
+  design_only: boolean;
+  direct_relationship_checks: JoinRelationshipCheck[];
+  cross_fact_simulations: CrossFactSimulation[];
+  findings: Array<{
+    id: string;
+    type: string;
+    risk_level: string;
+    message: string;
+    left_fact?: string;
+    right_fact?: string;
+  }>;
+  summary: {
+    direct_relationships_checked: number;
+    cross_fact_pairs_checked: number;
+    high_risk_findings: number;
+    medium_risk_checks: number;
+    many_to_many_pairs: number;
+    fanout_pairs: number;
+  };
+};
+type ApprovalRequestSummary = {
+  id: string;
+  run_id: string;
+  node_id: string;
+  status: string;
+  risk_level: "low" | "medium" | "high";
+  title: string;
+  summary: string;
+  reason_code: string;
+  blocked_downstream_nodes: string[];
+  proposed_action: string;
+  alternatives: Array<{ id: string; label: string; impact: string }>;
+  finding_ids: string[];
+  artifact_id: string | null;
+  artifact_version: number;
+  evaluation_cycle: number;
+  created_at: string;
+  decision?: {
+    id: string;
+    action: string;
+    alternative: string | null;
+    approver: string;
+    comment: string;
+    resulting_state: Record<string, unknown>;
+  };
+};
+type ModelCanvasNodeData = { label: string; kind: "fact" | "dimension" };
+type ModelCanvasNode = Node<ModelCanvasNodeData>;
+
 type DiscoveredTableMetadata = {
   description?: string;
   grain_hint: string;
@@ -220,7 +458,13 @@ type DiscoveredTableMetadata = {
 };
 
 type ScopePreset = "p1_core" | "p1_p2" | "full" | "custom";
-type RunStatus = "queued" | "running" | "completed" | "failed";
+type RunStatus =
+  | "queued"
+  | "running"
+  | "waiting_for_approval"
+  | "completed"
+  | "failed"
+  | "cancelled";
 type WorkflowNodeData = { label: string; status: string };
 type WorkflowFlowNode = Node<WorkflowNodeData>;
 type ActivityEvent = {
@@ -332,15 +576,57 @@ const initialNodes: WorkflowFlowNode[] = [
     data: { label: "Analyze completeness & optionality", status: "not_started" },
   },
   {
+    id: "classify_table_grains",
+    type: "agent",
+    position: { x: 160, y: 985 },
+    data: { label: "Classify table grains", status: "not_started" },
+  },
+  {
+    id: "design_dimensional_model",
+    type: "agent",
+    position: { x: 160, y: 1095 },
+    data: { label: "Design dimensional model", status: "not_started" },
+  },
+  {
+    id: "validate_join_model",
+    type: "agent",
+    position: { x: 20, y: 1215 },
+    data: { label: "Validate joins & fan-out", status: "not_started" },
+  },
+  {
+    id: "publish_model_preview",
+    type: "task",
+    position: { x: 410, y: 1215 },
+    data: { label: "Publish independent preview", status: "not_started" },
+  },
+  {
+    id: "model_review_policy",
+    type: "gateway",
+    position: { x: 20, y: 1325 },
+    data: { label: "Apply risk policy", status: "not_started" },
+  },
+  {
+    id: "await_model_approval",
+    type: "approval",
+    position: { x: 20, y: 1435 },
+    data: { label: "Human model review", status: "not_started" },
+  },
+  {
+    id: "apply_model_decision",
+    type: "task",
+    position: { x: 220, y: 1545 },
+    data: { label: "Record review outcome", status: "not_started" },
+  },
+  {
     id: "package_workflow",
     type: "task",
-    position: { x: 160, y: 985 },
+    position: { x: 430, y: 1545 },
     data: { label: "Package scope artifacts", status: "not_started" },
   },
   {
     id: "workflow_end",
     type: "event",
-    position: { x: 180, y: 1095 },
+    position: { x: 455, y: 1655 },
     data: { label: "Complete", status: "not_started" },
   },
 ];
@@ -409,8 +695,72 @@ const initialEdges: Edge[] = [
     type: "smoothstep",
   },
   {
-    id: "optionality-to-package",
+    id: "optionality-to-grains",
     source: "analyze_optionality",
+    target: "classify_table_grains",
+    type: "smoothstep",
+  },
+  {
+    id: "grains-to-model",
+    source: "classify_table_grains",
+    target: "design_dimensional_model",
+    type: "smoothstep",
+  },
+  {
+    id: "model-to-join-validation",
+    source: "design_dimensional_model",
+    target: "validate_join_model",
+    type: "smoothstep",
+  },
+  {
+    id: "model-to-preview",
+    source: "design_dimensional_model",
+    target: "publish_model_preview",
+    type: "smoothstep",
+  },
+  {
+    id: "validation-to-policy",
+    source: "validate_join_model",
+    target: "model_review_policy",
+    type: "smoothstep",
+  },
+  {
+    id: "policy-to-approval",
+    source: "model_review_policy",
+    target: "await_model_approval",
+    label: "High risk",
+    type: "smoothstep",
+  },
+  {
+    id: "policy-to-decision",
+    source: "model_review_policy",
+    target: "apply_model_decision",
+    label: "Within policy",
+    type: "smoothstep",
+  },
+  {
+    id: "approval-to-reevaluation",
+    source: "await_model_approval",
+    target: "validate_join_model",
+    label: "Reject & re-evaluate",
+    type: "smoothstep",
+  },
+  {
+    id: "approval-to-decision",
+    source: "await_model_approval",
+    target: "apply_model_decision",
+    label: "Approve / alternative",
+    type: "smoothstep",
+  },
+  {
+    id: "preview-to-package",
+    source: "publish_model_preview",
+    target: "package_workflow",
+    type: "smoothstep",
+  },
+  {
+    id: "decision-to-package",
+    source: "apply_model_decision",
     target: "package_workflow",
     type: "smoothstep",
   },
@@ -431,6 +781,7 @@ function WorkflowNode({ data, type }: NodeProps<WorkflowFlowNode>) {
     waiting_for_approval: "border-amber-300/60 bg-amber-300/10 text-amber-100",
     queued: "border-blue-300/30 bg-blue-300/[0.04] text-blue-200",
     skipped: "border-slate-500/30 bg-slate-500/[0.05] text-slate-500",
+    blocked: "border-amber-500/30 bg-amber-500/[0.04] text-amber-200",
     cancelled: "border-slate-500/30 bg-slate-500/[0.05] text-slate-500",
     not_started: "border-white/10 bg-[#101827] text-slate-400",
   };
@@ -442,6 +793,7 @@ function WorkflowNode({ data, type }: NodeProps<WorkflowFlowNode>) {
     waiting_for_approval: "bg-amber-300",
     queued: "bg-blue-300",
     skipped: "bg-slate-500",
+    blocked: "bg-amber-500",
     cancelled: "bg-slate-500",
     not_started: "bg-slate-600",
   };
@@ -481,7 +833,9 @@ const navigationItems: NavigationItem[] = [
   { id: "runs", label: "Workflow Runs", icon: Workflow, anchor: "workflow-runs" },
   { id: "source", label: "Source Explorer", icon: Table2, anchor: "source-explorer" },
   { id: "relationships", label: "Keys & Relationships", icon: GitBranch, anchor: "keys-relationships" },
-  { id: "models", label: "Dimensional Models", icon: Layers3, phase: "Phase 5" },
+  { id: "models", label: "Dimensional Models", icon: Layers3, anchor: "dimensional-models" },
+  { id: "approvals", label: "Human Approvals", icon: AlertTriangle, anchor: "approval-center" },
+  { id: "validation", label: "Join Validation", icon: CircleAlert, anchor: "join-model-validation" },
   { id: "sql", label: "SQL & Exports", icon: FileCode2, phase: "Phase 7" },
   { id: "settings", label: "Settings", icon: Settings, phase: "Later" },
 ];
@@ -515,6 +869,20 @@ export default function Home() {
     useState<Record<string, RelationshipCompleteness>>({});
   const [relationshipSummary, setRelationshipSummary] =
     useState<RelationshipCompletenessSummary | null>(null);
+  const [tableGrains, setTableGrains] = useState<TableGrainsArtifact | null>(null);
+  const [dimensionalModel, setDimensionalModel] =
+    useState<DimensionalModel | null>(null);
+  const [joinValidation, setJoinValidation] =
+    useState<JoinValidationReport | null>(null);
+  const [approvalRequests, setApprovalRequests] =
+    useState<ApprovalRequestSummary[]>([]);
+  const [selectedApprovalId, setSelectedApprovalId] = useState<string | null>(null);
+  const [approvalEvidence, setApprovalEvidence] = useState<{
+    artifactId: string;
+    report: JoinValidationReport;
+  } | null>(null);
+  const [approvalBusy, setApprovalBusy] = useState(false);
+  const [approvalMessage, setApprovalMessage] = useState<string | null>(null);
   const [relationshipModule, setRelationshipModule] = useState("all");
   const [relationshipPriority, setRelationshipPriority] = useState("all");
   const [sourceSearch, setSourceSearch] = useState("");
@@ -522,7 +890,7 @@ export default function Home() {
   const [sourcePriority, setSourcePriority] = useState("all");
   const [sourceClassification, setSourceClassification] = useState("all");
   const [selectedSourceTable, setSelectedSourceTable] = useState<string | null>(null);
-  const [selectedBranch, setSelectedBranch] = useState<string | null>(null);
+  const [selectedBranches, setSelectedBranches] = useState<Record<string, string>>({});
   const [nodes, setNodes] = useState<WorkflowFlowNode[]>(
     initialNodes.map((node) => ({ ...node, data: { ...node.data } })),
   );
@@ -556,23 +924,43 @@ export default function Home() {
     const controller = new AbortController();
     const fetchDashboardData = async () => {
       try {
-        const [catalogResponse, projectsResponse, runsResponse] = await Promise.all([
+        const [
+          catalogResponse,
+          projectsResponse,
+          runsResponse,
+          approvalsResponse,
+        ] = await Promise.all([
           fetch(`${API_BASE_URL}/api/sample-erp/catalog`, { signal: controller.signal }),
           fetch(`${API_BASE_URL}/api/projects`, { signal: controller.signal }),
           fetch(`${API_BASE_URL}/api/runs?limit=5`, { signal: controller.signal }),
+          fetch(`${API_BASE_URL}/api/approvals?status=all&limit=100`, {
+            signal: controller.signal,
+          }),
         ]);
-        if (!catalogResponse.ok || !projectsResponse.ok || !runsResponse.ok) {
+        if (
+          !catalogResponse.ok ||
+          !projectsResponse.ok ||
+          !runsResponse.ok ||
+          !approvalsResponse.ok
+        ) {
           throw new Error("Unable to load ModelCraft workspace data");
         }
-        const [catalogData, projectsData, runsData] = await Promise.all([
+        const [catalogData, projectsData, runsData, approvalData] = await Promise.all([
           catalogResponse.json() as Promise<Catalog>,
           projectsResponse.json() as Promise<ProjectSummary[]>,
           runsResponse.json() as Promise<RunSummary[]>,
+          approvalsResponse.json() as Promise<ApprovalRequestSummary[]>,
         ]);
         if (active) {
           setCatalog(catalogData);
           setProjects(projectsData);
           setRecentRuns(runsData);
+          setApprovalRequests(approvalData);
+          setSelectedApprovalId(
+            approvalData.find((approval) => approval.status === "pending")?.id ??
+              approvalData[0]?.id ??
+              null,
+          );
         }
       } catch (reason) {
         if (active && reason instanceof Error && reason.name !== "AbortError") {
@@ -601,6 +989,9 @@ export default function Home() {
         "candidate_keys.json",
         "relationship_graph.json",
         "relationship_completeness.json",
+        "table_grains.json",
+        "dimensional_model.json",
+        "join_validation_report.json",
       ].includes(artifact.name),
     );
     if (!runId || sourceArtifacts.length === 0) {
@@ -650,7 +1041,7 @@ export default function Home() {
             );
           } else if (artifact.name === "relationship_graph.json") {
             setRelationshipGraph(artifact.content as RelationshipGraph);
-          } else {
+          } else if (artifact.name === "relationship_completeness.json") {
             const content = artifact.content as RelationshipCompletenessArtifact;
             setRelationshipSummary(content.summary);
             setRelationshipCompleteness(
@@ -661,6 +1052,12 @@ export default function Home() {
                 ]),
               ),
             );
+          } else if (artifact.name === "table_grains.json") {
+            setTableGrains(artifact.content as TableGrainsArtifact);
+          } else if (artifact.name === "dimensional_model.json") {
+            setDimensionalModel(artifact.content as DimensionalModel);
+          } else if (artifact.name === "join_validation_report.json") {
+            setJoinValidation(artifact.content as JoinValidationReport);
           }
         }
       })
@@ -672,6 +1069,59 @@ export default function Home() {
       controller.abort();
     };
   }, [artifacts, runId]);
+
+  const selectedApproval =
+    approvalRequests.find((approval) => approval.id === selectedApprovalId) ??
+    approvalRequests.find((approval) => approval.status === "pending") ??
+    approvalRequests[0] ??
+    null;
+  const pendingApprovals = approvalRequests.filter(
+    (approval) => approval.status === "pending",
+  );
+  const currentApprovalEvidence =
+    approvalEvidence &&
+    approvalEvidence.artifactId === selectedApproval?.artifact_id
+      ? approvalEvidence.report
+      : null;
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    const evidenceArtifactId = selectedApproval?.artifact_id;
+    if (!evidenceArtifactId) {
+      return () => {
+        active = false;
+        controller.abort();
+      };
+    }
+    void fetch(
+      `${API_BASE_URL}/api/artifacts/${selectedApproval.artifact_id}`,
+      { signal: controller.signal },
+    )
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`Could not load approval evidence (${response.status})`);
+        }
+        return (await response.json()) as ArtifactDetail;
+      })
+      .then((artifact) => {
+        if (active) {
+          setApprovalEvidence({
+            artifactId: evidenceArtifactId,
+            report: artifact.content as JoinValidationReport,
+          });
+        }
+      })
+      .catch((reason: Error) => {
+        if (active && reason.name !== "AbortError") {
+          setApprovalMessage(reason.message);
+        }
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [selectedApproval?.artifact_id]);
 
   const selectedTableCount = useMemo(() => {
     if (preset === "p1_core") return catalog?.tables.filter((table) => table.priority === 1).length ?? 16;
@@ -686,12 +1136,21 @@ export default function Home() {
       return initialEdges.map((edge) => {
         const source = nodes.find((node) => node.id === edge.source);
         const target = nodes.find((node) => node.id === edge.target);
-        const isConditionalBranch = edge.source === "route_metadata";
+        const isConditionalBranch = [
+          "route_metadata",
+          "model_review_policy",
+          "await_model_approval",
+        ].includes(edge.source);
+        const selectedBranch = selectedBranches[edge.source];
         const selectedBranchEdge =
           isConditionalBranch &&
           ((selectedBranch === edge.target) ||
-            (!selectedBranch && target?.data.status === "completed"));
-        const skippedBranch = isConditionalBranch && target?.data.status === "skipped";
+            (!selectedBranch &&
+              source?.data.status === "completed" &&
+              target?.data.status === "completed"));
+        const skippedBranch =
+          target?.data.status === "skipped" ||
+          (isConditionalBranch && Boolean(selectedBranch) && selectedBranch !== edge.target);
         const isCompleted = target?.data.status === "completed" && !skippedBranch;
         const isActive =
           source?.data.status === "completed" &&
@@ -719,7 +1178,7 @@ export default function Home() {
         };
       });
     },
-    [inspectorSelection, nodes, selectedBranch],
+    [inspectorSelection, nodes, selectedBranches],
   );
   const nodeTypes = useMemo(() => workflowNodeTypes, []);
   const flowNodes = useMemo(
@@ -861,6 +1320,68 @@ export default function Home() {
       })),
     [filteredRelationships],
   );
+  const modelFlowNodes = useMemo<ModelCanvasNode[]>(() => {
+    if (!dimensionalModel) return [];
+    const factNodes: ModelCanvasNode[] = dimensionalModel.facts.map(
+      (fact, index) => ({
+        id: fact.name,
+        position: {
+          x: (index % 3) * 250,
+          y: 30 + Math.floor(index / 3) * 115,
+        },
+        data: { label: `${fact.name}\n${fact.grain ?? "Grain unverified"}`, kind: "fact" },
+        style: {
+          width: 220,
+          whiteSpace: "pre-line",
+          background: "#14233b",
+          border: "1px solid rgba(96, 165, 250, 0.55)",
+          borderRadius: 12,
+          color: "#dbeafe",
+          fontSize: 10,
+          padding: 10,
+        },
+      }),
+    );
+    const dimensionNodes: ModelCanvasNode[] = dimensionalModel.dimensions.map(
+      (dimension, index) => ({
+        id: dimension.name,
+        position: {
+          x: (index % 4) * 205,
+          y: 290 + Math.floor(index / 4) * 105,
+        },
+        data: {
+          label: `${dimension.name}\n${dimension.source_table ?? "Calendar"}`,
+          kind: "dimension",
+        },
+        style: {
+          width: 175,
+          whiteSpace: "pre-line",
+          background: "#102a25",
+          border: "1px solid rgba(52, 211, 153, 0.45)",
+          borderRadius: 12,
+          color: "#d1fae5",
+          fontSize: 10,
+          padding: 10,
+        },
+      }),
+    );
+    return [...factNodes, ...dimensionNodes];
+  }, [dimensionalModel]);
+  const modelFlowEdges = useMemo<Edge[]>(
+    () =>
+      (dimensionalModel?.constellation_edges ?? []).map((edge) => ({
+        id: `${edge.dimension_name}-${edge.fact_name}-${edge.role}`,
+        source: edge.dimension_name,
+        target: edge.fact_name,
+        type: "smoothstep",
+        label: edge.role,
+        labelStyle: { fill: "#94a3b8", fontSize: 8 },
+        labelBgStyle: { fill: "#0b1220", fillOpacity: 0.9 },
+        markerEnd: { type: MarkerType.ArrowClosed, color: "#34d399" },
+        style: { stroke: "#34d399", strokeWidth: 1.5 },
+      })),
+    [dimensionalModel],
+  );
 
   const inspectorNodeId =
     inspectorSelection?.kind === "node"
@@ -943,8 +1464,11 @@ export default function Home() {
     setRelationshipGraph(null);
     setRelationshipCompleteness({});
     setRelationshipSummary(null);
+    setTableGrains(null);
+    setDimensionalModel(null);
+    setJoinValidation(null);
     setSelectedSourceTable(null);
-    setSelectedBranch(null);
+    setSelectedBranches({});
     setInspectorSelection(null);
     setNodes(initialNodes.map((node) => ({ ...node, data: { ...node.data } })));
     sourceRef.current?.close();
@@ -993,9 +1517,15 @@ export default function Home() {
         fetch(`${API_BASE_URL}/api/runs?limit=5`).then((response) =>
           response.ok ? (response.json() as Promise<RunSummary[]>) : [],
         ),
-      ]).then(([projectData, runData]) => {
+        fetch(`${API_BASE_URL}/api/approvals?status=all&limit=100`).then((response) =>
+          response.ok
+            ? (response.json() as Promise<ApprovalRequestSummary[]>)
+            : [],
+        ),
+      ]).then(([projectData, runData, approvalData]) => {
         setProjects(projectData);
         setRecentRuns(runData);
+        setApprovalRequests(approvalData);
       });
       const eventSource = new EventSource(`${API_BASE_URL}${run.events_url}`);
       sourceRef.current = eventSource;
@@ -1004,7 +1534,7 @@ export default function Home() {
           event_id: number;
           created_at?: string;
         };
-        applyWorkflowEvent(event);
+        applyWorkflowEvent(event, run.run_id);
       };
       eventSource.onerror = () => {
         if (eventSource.readyState === EventSource.CLOSED) {
@@ -1027,7 +1557,7 @@ export default function Home() {
     });
   }
 
-  function applyWorkflowEvent(event: ActivityEvent) {
+  function applyWorkflowEvent(event: ActivityEvent, targetRunId?: string) {
     setActivity((current) => [...current, event]);
     if (event.type === "node_status") {
       const nodeId = String(event.payload.node_id);
@@ -1063,14 +1593,118 @@ export default function Home() {
       }
     }
     if (event.type === "branch_selected") {
-      setSelectedBranch(String(event.payload.selected_node));
+      const gateway = String(event.payload.gateway_node);
+      setSelectedBranches((current) => ({
+        ...current,
+        [gateway]: String(event.payload.selected_node),
+      }));
+    }
+    if (event.type === "HITL_REQUIRED") {
+      const approval = event.payload as unknown as ApprovalRequestSummary;
+      if (approval.id) {
+        setApprovalRequests((current) => [
+          approval,
+          ...current.filter((item) => item.id !== approval.id),
+        ]);
+        setSelectedApprovalId(approval.id);
+      }
+    }
+    if (event.type === "approval_decision" && targetRunId) {
+      void refreshRunApprovals(targetRunId).catch((reason: Error) => {
+        setApprovalMessage(reason.message);
+      });
     }
     if (event.type === "run_status") {
       const status = String(event.payload.status) as RunStatus;
       setRunStatus(status);
-      if (status === "completed" || status === "failed") {
+      if (targetRunId) {
+        setRecentRuns((current) =>
+          current.map((run) =>
+            run.id === targetRunId ? { ...run, status } : run,
+          ),
+        );
+      }
+      if (status === "completed" || status === "failed" || status === "cancelled") {
         window.setTimeout(() => sourceRef.current?.close(), 200);
       }
+    }
+  }
+
+  async function refreshRunApprovals(targetRunId: string) {
+    const response = await fetch(
+      `${API_BASE_URL}/api/approvals?status=all&limit=100&run_id=${encodeURIComponent(targetRunId)}`,
+    );
+    if (!response.ok) {
+      throw new Error(`Could not refresh approvals (${response.status})`);
+    }
+    const runApprovals = (await response.json()) as ApprovalRequestSummary[];
+    setApprovalRequests((current) => [
+      ...current.filter((approval) => approval.run_id !== targetRunId),
+      ...runApprovals,
+    ]);
+  }
+
+  async function submitApprovalDecision(
+    approval: ApprovalRequestSummary,
+    action: "approve" | "reject" | "choose_alternative",
+    alternative?: string,
+  ) {
+    setApprovalBusy(true);
+    setApprovalMessage(null);
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/approvals/${approval.id}/decision`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action,
+            ...(alternative ? { alternative } : {}),
+            approver: "local_reviewer",
+            comment:
+              action === "reject"
+                ? "Rejected for re-evaluation from the Human Approval Center."
+                : "",
+          }),
+        },
+      );
+      const result = (await response.json()) as { detail?: string };
+      if (!response.ok) {
+        throw new Error(result.detail ?? "Could not record approval decision");
+      }
+      setApprovalMessage(
+        "Decision recorded. Waiting for the backend checkpoint to resume.",
+      );
+      await refreshRunApprovals(approval.run_id);
+    } catch (reason) {
+      setApprovalMessage(
+        reason instanceof Error ? reason.message : "Could not record decision",
+      );
+    } finally {
+      setApprovalBusy(false);
+    }
+  }
+
+  async function cancelApprovalRun(approval: ApprovalRequestSummary) {
+    setApprovalBusy(true);
+    setApprovalMessage(null);
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/approvals/${approval.id}/cancel`,
+        { method: "POST" },
+      );
+      const result = (await response.json()) as { detail?: string };
+      if (!response.ok) {
+        throw new Error(result.detail ?? "Could not cancel paused workflow");
+      }
+      setApprovalMessage("The paused workflow was cancelled by the backend.");
+      await refreshRunApprovals(approval.run_id);
+    } catch (reason) {
+      setApprovalMessage(
+        reason instanceof Error ? reason.message : "Could not cancel workflow",
+      );
+    } finally {
+      setApprovalBusy(false);
     }
   }
 
@@ -1092,9 +1726,13 @@ export default function Home() {
     setRelationshipGraph(null);
     setRelationshipCompleteness({});
     setRelationshipSummary(null);
+    setTableGrains(null);
+    setDimensionalModel(null);
+    setJoinValidation(null);
     setSelectedSourceTable(null);
-    setSelectedBranch(null);
+    setSelectedBranches({});
     setError(null);
+    setApprovalMessage(null);
     setNodes(initialNodes.map((node) => ({ ...node, data: { ...node.data } })));
     setActiveNavigation("runs");
     window.setTimeout(
@@ -1103,17 +1741,35 @@ export default function Home() {
     );
 
     try {
-      const [workflowResponse, artifactsResponse] = await Promise.all([
+      const [workflowResponse, artifactsResponse, approvalsResponse] =
+        await Promise.all([
         fetch(`${API_BASE_URL}/api/runs/${run.id}/workflow`),
         fetch(`${API_BASE_URL}/api/runs/${run.id}/artifacts`),
+        fetch(
+          `${API_BASE_URL}/api/approvals?status=all&limit=100&run_id=${encodeURIComponent(run.id)}`,
+        ),
       ]);
-      if (!workflowResponse.ok || !artifactsResponse.ok) {
+      if (
+        !workflowResponse.ok ||
+        !artifactsResponse.ok ||
+        !approvalsResponse.ok
+      ) {
         throw new Error("Unable to load persisted workflow run");
       }
       const workflow = (await workflowResponse.json()) as {
         nodes: Array<{ id: string; status: string }>;
       };
       const runArtifacts = (await artifactsResponse.json()) as ArtifactSummary[];
+      const runApprovals =
+        (await approvalsResponse.json()) as ApprovalRequestSummary[];
+      setApprovalRequests((current) => [
+        ...current.filter((approval) => approval.run_id !== run.id),
+        ...runApprovals,
+      ]);
+      const pendingApproval = runApprovals.find(
+        (approval) => approval.status === "pending",
+      );
+      setSelectedApprovalId(pendingApproval?.id ?? runApprovals[0]?.id ?? null);
       setNodes((current) =>
         current.map((node) => ({
           ...node,
@@ -1132,7 +1788,11 @@ export default function Home() {
         ),
       );
 
-      if (run.status === "completed" || run.status === "failed") {
+      if (
+        run.status === "completed" ||
+        run.status === "failed" ||
+        run.status === "cancelled"
+      ) {
         const eventsResponse = await fetch(
           `${API_BASE_URL}/api/runs/${run.id}/events`,
         );
@@ -1144,8 +1804,16 @@ export default function Home() {
           (match) => JSON.parse(match[1]) as ActivityEvent,
         );
         setActivity(events);
-        const branch = events.find((event) => event.type === "branch_selected");
-        if (branch) setSelectedBranch(String(branch.payload.selected_node));
+        setSelectedBranches(
+          Object.fromEntries(
+            events
+              .filter((event) => event.type === "branch_selected")
+              .map((event) => [
+                String(event.payload.gateway_node),
+                String(event.payload.selected_node),
+              ]),
+          ),
+        );
       } else {
         setArtifacts([]);
         setArtifactRefs({});
@@ -1154,7 +1822,7 @@ export default function Home() {
         );
         sourceRef.current = eventSource;
         eventSource.onmessage = (message) => {
-          applyWorkflowEvent(JSON.parse(message.data) as ActivityEvent);
+          applyWorkflowEvent(JSON.parse(message.data) as ActivityEvent, run.id);
         };
         eventSource.onerror = () => {
           if (eventSource.readyState === EventSource.CLOSED) {
@@ -1311,11 +1979,12 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
             {[
               { label: "Sample tables", value: catalog?.seeded ? `${catalog.erp_table_count} + ${catalog.ice_table_count}` : "Not seeded", detail: "Erp + Ice schemas", icon: Database },
               { label: "Sample rows", value: catalog?.seeded ? (totalRows ?? 0).toLocaleString() : "—", detail: "Read from embedded DuckDB", icon: Table2 },
               { label: "Selected scope", value: `${selectedTableCount} tables`, detail: `${selectedTableRows.toLocaleString()} rows at current scope`, icon: Search },
+              { label: "Pending approvals", value: String(pendingApprovals.length), detail: "Persisted high-risk reviews", icon: AlertTriangle },
               { label: "Recent runs", value: String(recentRuns.length), detail: recentRuns[0] ? `Latest: ${recentRuns[0].status}` : "No runs yet", icon: Activity },
             ].map((metric) => {
               const Icon = metric.icon;
@@ -1368,7 +2037,12 @@ export default function Home() {
                     className="flex w-full items-center justify-between rounded-lg bg-[#0b1220] px-3 py-2 text-left"
                   >
                     <span className="truncate font-mono text-[10px] text-slate-400">{run.id}</span>
-                    <span className={`ml-3 text-[10px] capitalize ${run.status === "completed" ? "text-emerald-300" : run.status === "failed" ? "text-red-300" : "text-blue-300"}`}>{run.status}</span>
+                    <span className={`ml-3 text-[10px] capitalize ${
+                      run.status === "completed" ? "text-emerald-300" :
+                      run.status === "failed" ? "text-red-300" :
+                      run.status === "waiting_for_approval" ? "text-amber-200" :
+                      run.status === "cancelled" ? "text-slate-500" : "text-blue-300"
+                    }`}>{run.status.replaceAll("_", " ")}</span>
                   </button>
                 ))}
                 {recentRuns.length === 0 && <p className="py-2 text-xs text-slate-600">No workflow runs yet.</p>}
@@ -1979,6 +2653,695 @@ export default function Home() {
                 </>
               )}
             </section>
+            <section
+              id="dimensional-models"
+              className="scroll-mt-24 rounded-2xl border border-white/10 bg-[#101827] p-5 sm:p-6"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                    Phase 5 · deterministic grain and model proposal
+                  </p>
+                  <h2 className="mt-2 text-lg font-semibold">Dimensional model workspace</h2>
+                  <p className="mt-1 max-w-2xl text-[10px] leading-5 text-slate-500">
+                    Fact processes stay at their verified source grains. Dimension lookups
+                    use verified many-to-one paths; warehouse objects are proposals, not
+                    materialized tables.
+                  </p>
+                </div>
+                <span className="rounded-md border border-white/10 px-2 py-1 text-[11px] text-slate-500">
+                  {dimensionalModel
+                    ? `${dimensionalModel.summary.fact_count} facts · ${dimensionalModel.summary.dimension_count} dimensions`
+                    : "Run-backed model"}
+                </span>
+              </div>
+
+              {!runId ? (
+                <p className="mt-4 rounded-lg border border-dashed border-white/10 px-3 py-5 text-center text-xs text-slate-500">
+                  Start a discovery run to classify source grains and design the dimensional model.
+                </p>
+              ) : !dimensionalModel ? (
+                <p className="mt-4 rounded-lg border border-dashed border-white/10 px-3 py-5 text-center text-xs text-slate-500">
+                  The model artifacts are being loaded or were not produced by this run.
+                </p>
+              ) : (
+                <>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    <div className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
+                      <p className="text-[10px] text-slate-500">Separate fact processes</p>
+                      <p className="mt-1 text-lg font-semibold text-blue-200">
+                        {dimensionalModel.summary.fact_count}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
+                      <p className="text-[10px] text-slate-500">Conformed dimensions</p>
+                      <p className="mt-1 text-lg font-semibold text-emerald-200">
+                        {dimensionalModel.summary.dimension_count}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
+                      <p className="text-[10px] text-slate-500">Role-playing date roles</p>
+                      <p className="mt-1 text-lg font-semibold text-slate-100">
+                        {dimensionalModel.summary.role_playing_date_count}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
+                      <p className="text-[10px] text-slate-500">Model warnings</p>
+                      <p className={`mt-1 text-lg font-semibold ${
+                        dimensionalModel.summary.warning_count ? "text-amber-200" : "text-emerald-200"
+                      }`}>
+                        {dimensionalModel.summary.warning_count}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-5">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-slate-200">Fact constellation</h3>
+                      <span className="text-[10px] text-slate-500">
+                        Green nodes: dimensions · blue nodes: facts · edges: roles
+                      </span>
+                    </div>
+                    {modelFlowNodes.length ? (
+                      <div className="h-[540px] overflow-hidden rounded-lg border border-white/[0.06] bg-[#0b1220]">
+                        <ReactFlow
+                          nodes={modelFlowNodes}
+                          edges={modelFlowEdges}
+                          fitView
+                          fitViewOptions={{ padding: 0.16 }}
+                          minZoom={0.25}
+                          maxZoom={1.5}
+                          nodesDraggable={false}
+                          nodesConnectable={false}
+                          elementsSelectable
+                        >
+                          <Background color="#1e293b" gap={20} />
+                          <Controls />
+                          <MiniMap
+                            pannable
+                            zoomable
+                            nodeColor={(node) =>
+                              (node.data as ModelCanvasNodeData).kind === "fact"
+                                ? "#2563eb"
+                                : "#059669"
+                            }
+                            maskColor="rgb(9 14 26 / 70%)"
+                          />
+                        </ReactFlow>
+                      </div>
+                    ) : (
+                      <p className="rounded-lg border border-dashed border-white/10 px-3 py-5 text-center text-xs text-slate-500">
+                        No in-scope fact and dimension relationships were verified.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="mt-5 grid gap-4 xl:grid-cols-2">
+                    <div>
+                      <h3 className="mb-2 text-sm font-semibold text-slate-200">Fact tables</h3>
+                      <div className="space-y-2">
+                        {dimensionalModel.facts.map((fact) => (
+                          <details
+                            key={fact.name}
+                            className="rounded-lg border border-white/[0.06] bg-[#0b1220] px-3 py-2.5"
+                          >
+                            <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-xs text-slate-300">
+                              <span className="font-mono">{fact.name}</span>
+                              <span className="rounded bg-blue-400/[0.08] px-1.5 py-1 text-[9px] text-blue-200">
+                                Erp.{fact.source_table}
+                              </span>
+                              <span className="ml-auto text-[9px] text-slate-500">
+                                {fact.grain_verified ? "verified grain" : "grain needs review"}
+                              </span>
+                            </summary>
+                            <div className="mt-3 space-y-3 border-t border-white/[0.06] pt-3 text-[10px]">
+                              <p className="leading-5 text-slate-300">
+                                <span className="text-slate-500">Grain: </span>
+                                {fact.grain ?? "No metadata grain hint"}
+                                {" · "}
+                                <span className="font-mono text-slate-400">
+                                  {fact.source_business_key_columns?.join(" + ") || "No verified business key"}
+                                </span>
+                              </p>
+                              <p className="leading-5 text-slate-400">
+                                <span className="text-slate-500">Surrogate key: </span>
+                                <span className="font-mono">{fact.surrogate_key.name}</span>
+                                {" · "}
+                                {fact.surrogate_key.generation}
+                              </p>
+                              <div>
+                                <p className="mb-1 text-slate-500">Measures</p>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {fact.measures.map((measure) => (
+                                    <span
+                                      key={measure.name}
+                                      className="rounded bg-white/[0.04] px-2 py-1 text-slate-300"
+                                    >
+                                      {measure.name} · {measure.aggregation}
+                                      {measure.source_column ? ` · ${measure.source_column}` : ""}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                              <p className="leading-5 text-slate-400">
+                                <span className="text-slate-500">Dimensions: </span>
+                                {fact.dimensions.map((dimension) =>
+                                  `${dimension.name} (${dimension.role})`,
+                                ).join(" · ") || "No verified dimension lookup in scope"}
+                              </p>
+                              {fact.degenerate_dimensions.length > 0 && (
+                                <p className="text-slate-400">
+                                  Degenerate attributes: <span className="font-mono">{fact.degenerate_dimensions.join(", ")}</span>
+                                </p>
+                              )}
+                              {fact.optional_child_findings.length > 0 && (
+                                <div className="rounded border border-amber-400/15 bg-amber-400/[0.03] p-2 text-slate-400">
+                                  <p className="mb-1 font-medium text-amber-200">Optional child findings</p>
+                                  {fact.optional_child_findings.map((child) => (
+                                    <p key={child.child_table} className="leading-5">
+                                      {child.child_table}: {child.optionality} · {child.parent_without_children.toLocaleString()} parent rows without children · {child.orphan_child_rows.toLocaleString()} orphans
+                                    </p>
+                                  ))}
+                                  <p className="mt-1 leading-5">{fact.preservation_policy}</p>
+                                </div>
+                              )}
+                              <details>
+                                <summary className="cursor-pointer text-blue-200">Source-to-target lineage</summary>
+                                <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-black/20 p-2 text-[9px] leading-4 text-slate-400">
+                                  {JSON.stringify(fact.source_to_target_lineage, null, 2)}
+                                </pre>
+                              </details>
+                            </div>
+                          </details>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <h3 className="mb-2 text-sm font-semibold text-slate-200">Conformed dimensions</h3>
+                      <div className="space-y-2">
+                        {dimensionalModel.dimensions.map((dimension) => (
+                          <details
+                            key={dimension.name}
+                            className="rounded-lg border border-white/[0.06] bg-[#0b1220] px-3 py-2.5"
+                          >
+                            <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-xs text-slate-300">
+                              <span className="font-mono">{dimension.name}</span>
+                              <span className="rounded bg-emerald-400/[0.08] px-1.5 py-1 text-[9px] text-emerald-200">
+                                {dimension.source_table ? `Erp.${dimension.source_table}` : "Generated calendar"}
+                              </span>
+                              <span className="ml-auto text-[9px] text-slate-500">{dimension.scd_strategy}</span>
+                            </summary>
+                            <div className="mt-3 space-y-2 border-t border-white/[0.06] pt-3 text-[10px] leading-5 text-slate-400">
+                              <p>
+                                <span className="text-slate-500">Business key: </span>
+                                <span className="font-mono">{dimension.business_key_columns.join(" + ") || "Generated"}</span>
+                                {" · "}
+                                <span className="text-slate-500">Surrogate: </span>
+                                <span className="font-mono">{dimension.surrogate_key.name}</span>
+                              </p>
+                              <p>
+                                <span className="text-slate-500">SCD attributes: </span>
+                                {dimension.scd_attributes.join(", ") || "Generated calendar attributes"}
+                              </p>
+                              {dimension.role_playing_roles?.map((role) => (
+                                <p key={`${role.fact_name}-${role.role}`} className="text-blue-200">
+                                  {role.label}: {role.fact_name} ← {role.source_table}.{role.source_column}
+                                </p>
+                              ))}
+                            </div>
+                          </details>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-5 rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
+                    <h3 className="text-sm font-semibold text-slate-200">Common-grain reconciliation</h3>
+                    <p className="mt-2 text-[10px] leading-5 text-slate-400">
+                      {dimensionalModel.common_grain_reconciliation.strategy}
+                    </p>
+                    {dimensionalModel.common_grain_reconciliation.fact_sources.length > 0 && (
+                      <p className="mt-2 font-mono text-[9px] text-slate-500">
+                        Target grain: {dimensionalModel.common_grain_reconciliation.key_columns.join(" + ")}
+                        {" · "}
+                        {dimensionalModel.common_grain_reconciliation.fact_sources.map((source) => source.fact_name).join(" · ")}
+                      </p>
+                    )}
+                    <p className="mt-2 text-[9px] text-slate-500">
+                      No child rows are synthesized · bridge tables proposed: 0 · model status: design only
+                    </p>
+                  </div>
+
+                  {(dimensionalModel.warnings.length > 0 ||
+                    dimensionalModel.out_of_scope_dimensions.length > 0 ||
+                    (tableGrains?.warnings.length ?? 0) > 0) && (
+                    <div className="mt-5 rounded-lg border border-amber-400/15 bg-amber-400/[0.03] p-3">
+                      <h3 className="flex items-center gap-2 text-sm font-semibold text-amber-200">
+                        <AlertTriangle size={14} /> Model warnings and scope limits
+                      </h3>
+                      <ul className="mt-2 space-y-1.5 text-[10px] leading-5 text-slate-400">
+                        {dimensionalModel.warnings.map((warning, index) => (
+                          <li key={`${warning.type}-${warning.model_object ?? ""}-${index}`}>
+                            {warning.message}
+                          </li>
+                        ))}
+                        {tableGrains?.warnings.map((warning, index) => (
+                          <li key={`grain-${warning.type}-${index}`}>{warning.message}</li>
+                        ))}
+                        {dimensionalModel.out_of_scope_dimensions.map((dimension) => (
+                          <li key={dimension.name}>
+                            {dimension.name} is not included because source table Erp.{dimension.source_table} is outside this run&apos;s scope.
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {tableGrains && (
+                    <details className="mt-5 rounded-lg border border-white/[0.06] bg-[#0b1220] px-3 py-2.5">
+                      <summary className="cursor-pointer text-xs font-semibold text-slate-200">
+                        Source grain evidence · {tableGrains.summary.verified_grains}/{tableGrains.summary.tables_classified} verified
+                      </summary>
+                      <div className="mt-3 max-h-80 overflow-auto">
+                        <table className="w-full border-collapse text-left text-[9px]">
+                          <thead className="sticky top-0 bg-[#0b1220] text-slate-500">
+                            <tr>
+                              <th className="px-2 py-2">Source table</th>
+                              <th className="px-2 py-2">Declared grain</th>
+                              <th className="px-2 py-2">SQL-verified key</th>
+                              <th className="px-2 py-2">Confidence</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {tableGrains.tables.map((table) => (
+                              <tr key={table.name} className="border-t border-white/[0.04] text-slate-400">
+                                <td className="px-2 py-2 font-mono">{table.name}</td>
+                                <td className="px-2 py-2">{table.grain ?? "—"}</td>
+                                <td className="px-2 py-2 font-mono">{table.business_key?.join(" + ") ?? "Unverified"}</td>
+                                <td className="px-2 py-2">{table.confidence}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </details>
+                  )}
+                </>
+              )}
+            </section>
+            <section
+              id="approval-center"
+              className="scroll-mt-24 rounded-2xl border border-amber-400/20 bg-[#101827] p-5 sm:p-6"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
+                    Phase 6 · human-in-the-loop
+                  </p>
+                  <h2 className="mt-2 text-lg font-semibold">Human Approval Center</h2>
+                  <p className="mt-1 max-w-2xl text-[10px] leading-5 text-slate-500">
+                    Decisions are persisted in SQLite and resume the existing LangGraph
+                    checkpoint. The workflow status changes only when the backend emits it.
+                  </p>
+                </div>
+                <span className="rounded-md border border-amber-300/20 bg-amber-300/[0.04] px-2 py-1 text-[10px] text-amber-200">
+                  {pendingApprovals.length} pending
+                </span>
+              </div>
+
+              {approvalMessage && (
+                <p className="mt-4 rounded-lg border border-blue-300/15 bg-blue-300/[0.04] px-3 py-2 text-[10px] text-blue-200">
+                  {approvalMessage}
+                </p>
+              )}
+              <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(220px,0.75fr)_minmax(0,1.25fr)]">
+                <div className="space-y-2">
+                  {pendingApprovals.map((approval) => (
+                    <button
+                      type="button"
+                      key={approval.id}
+                      onClick={() => setSelectedApprovalId(approval.id)}
+                      className={`w-full rounded-lg border p-3 text-left transition ${
+                        selectedApproval?.id === approval.id
+                          ? "border-amber-300/35 bg-amber-300/[0.06]"
+                          : "border-white/[0.06] bg-[#0b1220] hover:border-white/15"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-semibold text-amber-200">
+                          {approval.risk_level.toUpperCase()} RISK
+                        </span>
+                        <span className="text-[9px] text-slate-500">
+                          Review {approval.evaluation_cycle}
+                        </span>
+                      </div>
+                      <p className="mt-2 text-xs font-medium text-slate-200">
+                        {approval.title}
+                      </p>
+                      <p className="mt-1 line-clamp-2 text-[10px] leading-4 text-slate-500">
+                        {approval.summary}
+                      </p>
+                      <p className="mt-2 break-all font-mono text-[9px] text-slate-600">
+                        Run {approval.run_id}
+                      </p>
+                    </button>
+                  ))}
+                  {pendingApprovals.length === 0 && (
+                    <p className="rounded-lg border border-dashed border-white/10 px-3 py-5 text-center text-xs text-slate-500">
+                      No pending approval requests.
+                    </p>
+                  )}
+                  {approvalRequests.some((approval) => approval.status !== "pending") && (
+                    <details className="rounded-lg border border-white/[0.06] bg-[#0b1220] px-3 py-2">
+                      <summary className="cursor-pointer text-[10px] text-slate-400">
+                        Resolved approval history
+                      </summary>
+                      <div className="mt-2 space-y-1.5">
+                        {approvalRequests
+                          .filter((approval) => approval.status !== "pending")
+                          .slice(0, 10)
+                          .map((approval) => (
+                            <button
+                              type="button"
+                              key={approval.id}
+                              onClick={() => setSelectedApprovalId(approval.id)}
+                              className="flex w-full items-center justify-between gap-2 text-left text-[9px] text-slate-500 hover:text-slate-300"
+                            >
+                              <span className="truncate">{approval.title}</span>
+                              <span>{approval.status.replaceAll("_", " ")}</span>
+                            </button>
+                          ))}
+                      </div>
+                    </details>
+                  )}
+                </div>
+
+                {selectedApproval ? (
+                  <div className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-200">
+                          {selectedApproval.reason_code} · {selectedApproval.risk_level} risk
+                        </p>
+                        <h3 className="mt-1 text-sm font-semibold text-slate-100">
+                          {selectedApproval.title}
+                        </h3>
+                      </div>
+                      <span className="rounded bg-white/5 px-2 py-1 text-[9px] capitalize text-slate-400">
+                        {selectedApproval.status.replaceAll("_", " ")}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-[10px] leading-5 text-slate-400">
+                      {selectedApproval.summary}
+                    </p>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                      <div className="rounded bg-black/15 p-2">
+                        <p className="text-[9px] text-slate-600">Affected node</p>
+                        <p className="mt-1 font-mono text-[10px] text-slate-300">
+                          {selectedApproval.node_id}
+                        </p>
+                      </div>
+                      <div className="rounded bg-black/15 p-2">
+                        <p className="text-[9px] text-slate-600">Evidence artifact</p>
+                        <p className="mt-1 font-mono text-[10px] text-slate-300">
+                          {selectedApproval.artifact_id ?? "Unavailable"} · v
+                          {selectedApproval.artifact_version}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="mt-3">
+                      <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">
+                        Blocked downstream nodes
+                      </p>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {selectedApproval.blocked_downstream_nodes.map((node) => (
+                          <span
+                            key={node}
+                            className="rounded bg-amber-300/[0.06] px-2 py-1 font-mono text-[9px] text-amber-100"
+                          >
+                            {node}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="mt-4">
+                      <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">
+                        Validation evidence
+                      </p>
+                      {currentApprovalEvidence ? (
+                        <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                          <div className="rounded bg-black/15 p-2">
+                            <p className="text-[9px] text-slate-600">High-risk findings</p>
+                            <p className="mt-1 text-sm font-semibold text-rose-200">
+                              {currentApprovalEvidence.summary.high_risk_findings}
+                            </p>
+                          </div>
+                          <div className="rounded bg-black/15 p-2">
+                            <p className="text-[9px] text-slate-600">Fact pairs checked</p>
+                            <p className="mt-1 text-sm font-semibold text-slate-200">
+                              {currentApprovalEvidence.summary.cross_fact_pairs_checked}
+                            </p>
+                          </div>
+                          <div className="rounded bg-black/15 p-2">
+                            <p className="text-[9px] text-slate-600">Fan-out pairs</p>
+                            <p className="mt-1 text-sm font-semibold text-amber-200">
+                              {currentApprovalEvidence.summary.fanout_pairs}
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="mt-2 text-[10px] text-slate-500">
+                          {selectedApproval.artifact_id
+                            ? "Loading the persisted validation artifact…"
+                            : "No validation artifact is attached."}
+                        </p>
+                      )}
+                    </div>
+
+                    {selectedApproval.status === "pending" && (
+                      <div className="mt-4 space-y-2 border-t border-white/[0.06] pt-3">
+                        <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">
+                          Recommended: {selectedApproval.proposed_action.replaceAll("_", " ")}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={approvalBusy}
+                            onClick={() =>
+                              void submitApprovalDecision(selectedApproval, "approve")
+                            }
+                            className="rounded-md bg-emerald-500/15 px-3 py-2 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            disabled={approvalBusy}
+                            onClick={() =>
+                              void submitApprovalDecision(selectedApproval, "reject")
+                            }
+                            className="rounded-md bg-rose-500/10 px-3 py-2 text-[10px] font-medium text-rose-200 hover:bg-rose-500/20 disabled:opacity-50"
+                          >
+                            Reject & re-evaluate
+                          </button>
+                          <button
+                            type="button"
+                            disabled={approvalBusy}
+                            onClick={() => void cancelApprovalRun(selectedApproval)}
+                            className="rounded-md border border-white/10 px-3 py-2 text-[10px] text-slate-400 hover:bg-white/5 disabled:opacity-50"
+                          >
+                            Cancel run
+                          </button>
+                        </div>
+                        <div className="space-y-2">
+                          {selectedApproval.alternatives.map((alternative) => (
+                            <div
+                              key={alternative.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded bg-black/15 p-2"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[10px] text-slate-300">
+                                  {alternative.label}
+                                </p>
+                                <p className="mt-1 text-[9px] leading-4 text-slate-600">
+                                  {alternative.impact}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={approvalBusy}
+                                onClick={() =>
+                                  void submitApprovalDecision(
+                                    selectedApproval,
+                                    "choose_alternative",
+                                    alternative.id,
+                                  )
+                                }
+                                className="rounded border border-blue-300/15 px-2 py-1.5 text-[9px] text-blue-200 hover:bg-blue-300/[0.06] disabled:opacity-50"
+                              >
+                                Choose alternative
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="rounded-lg border border-dashed border-white/10 px-3 py-5 text-center text-xs text-slate-500">
+                    Approval details appear here when a risk policy creates a review request.
+                  </p>
+                )}
+              </div>
+            </section>
+            <section
+              id="join-model-validation"
+              className="scroll-mt-24 rounded-2xl border border-white/10 bg-[#101827] p-5 sm:p-6"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                    Phase 6 · DuckDB join simulations
+                  </p>
+                  <h2 className="mt-2 text-lg font-semibold">Join & Model Validation</h2>
+                  <p className="mt-1 max-w-2xl text-[10px] leading-5 text-slate-500">
+                    Real read-only DuckDB checks compare verified dimension joins and
+                    diagnostic raw independent-fact joins. Fan-out above one is evidence
+                    to interpret against grain, not an automatic failure.
+                  </p>
+                </div>
+                <span className={`rounded-md border px-2 py-1 text-[10px] capitalize ${
+                  joinValidation?.status === "high_risk_findings"
+                    ? "border-rose-300/20 bg-rose-300/[0.04] text-rose-200"
+                    : joinValidation?.status === "passed"
+                      ? "border-emerald-300/20 bg-emerald-300/[0.04] text-emerald-200"
+                      : "border-amber-300/20 bg-amber-300/[0.04] text-amber-200"
+                }`}>
+                  {joinValidation?.status.replaceAll("_", " ") ?? "Awaiting run"}
+                </span>
+              </div>
+              {joinValidation ? (
+                <>
+                  <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-6">
+                    {[
+                      ["Direct joins", joinValidation.summary.direct_relationships_checked],
+                      ["Fact pairs", joinValidation.summary.cross_fact_pairs_checked],
+                      ["High risk", joinValidation.summary.high_risk_findings],
+                      ["Warnings", joinValidation.summary.medium_risk_checks],
+                      ["M:N pairs", joinValidation.summary.many_to_many_pairs],
+                      ["Fan-out pairs", joinValidation.summary.fanout_pairs],
+                    ].map(([label, value]) => (
+                      <div key={label} className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-2.5">
+                        <p className="text-[9px] text-slate-500">{label}</p>
+                        <p className={`mt-1 text-sm font-semibold ${
+                          label === "High risk" && value ? "text-rose-200" : "text-slate-200"
+                        }`}>{value}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-5">
+                    <h3 className="mb-2 text-xs font-semibold text-slate-200">
+                      Verified dimension joins
+                    </h3>
+                    <div className="space-y-2">
+                      {joinValidation.direct_relationship_checks.map((check) => (
+                        <details
+                          key={check.id}
+                          className="rounded-lg border border-white/[0.06] bg-[#0b1220] px-3 py-2.5"
+                        >
+                          <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-[10px] text-slate-300">
+                            <span className="font-mono">{check.child_table} → {check.parent_table}</span>
+                            <span className="rounded bg-blue-300/[0.06] px-1.5 py-1 text-blue-200">
+                              {check.expected_cardinality} · child-to-parent fan-out{" "}
+                              {check.child_to_parent_fan_out_ratio ?? "n/a"}
+                            </span>
+                            <span className={`ml-auto capitalize ${
+                              check.risk_level === "high" ? "text-rose-200" :
+                              check.risk_level === "medium" ? "text-amber-200" : "text-emerald-200"
+                            }`}>{check.risk_level}</span>
+                          </summary>
+                          <div className="mt-2 grid gap-2 border-t border-white/[0.06] pt-2 text-[9px] text-slate-500 sm:grid-cols-2 xl:grid-cols-4">
+                            <span>Parent key unique: {check.parent_is_unique ? "yes" : "no"}</span>
+                            <span>Matching child rows: {check.matching_child_rows.toLocaleString()}</span>
+                            <span>Unmatched child rows: {check.unmatched_child_rows.toLocaleString()}</span>
+                            <span>Parents without children: {check.parent_without_children.toLocaleString()}</span>
+                            <span className="sm:col-span-2 xl:col-span-4">{check.risk_summary}</span>
+                          </div>
+                          <details className="mt-2">
+                            <summary className="cursor-pointer text-[9px] text-blue-200">
+                              Executed DuckDB SQL
+                            </summary>
+                            <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-black/20 p-2 text-[9px] leading-4 text-slate-400">
+                              {check.sql}
+                            </pre>
+                          </details>
+                        </details>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="mt-5">
+                    <h3 className="mb-2 text-xs font-semibold text-slate-200">
+                      Diagnostic raw fact-pair simulations
+                    </h3>
+                    <div className="space-y-2">
+                      {joinValidation.cross_fact_simulations.map((simulation) => (
+                        <details
+                          key={simulation.id}
+                          className="rounded-lg border border-white/[0.06] bg-[#0b1220] px-3 py-2.5"
+                        >
+                          <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-[10px] text-slate-300">
+                            <span className="font-mono">{simulation.left_table} × {simulation.right_table}</span>
+                            <span className="rounded bg-white/5 px-1.5 py-1 text-slate-400">
+                              {simulation.join_columns.join(" + ")}
+                            </span>
+                            <span className={`ml-auto capitalize ${
+                              simulation.risk_level === "high" ? "text-rose-200" :
+                              simulation.risk_level === "medium" ? "text-amber-200" : "text-emerald-200"
+                            }`}>
+                              {simulation.risk_level} · {simulation.fan_out_ratio ?? "n/a"}×
+                            </span>
+                          </summary>
+                          <div className="mt-2 grid gap-2 border-t border-white/[0.06] pt-2 text-[9px] text-slate-500 sm:grid-cols-2 xl:grid-cols-4">
+                            <span>{simulation.left_table} input: {simulation.input_row_count.toLocaleString()}</span>
+                            <span>{simulation.right_table} input: {simulation.right_input_row_count.toLocaleString()}</span>
+                            <span>Joined rows: {simulation.joined_row_count.toLocaleString()}</span>
+                            <span>Matched rows: {simulation.matched_join_row_count.toLocaleString()}</span>
+                            <span>Distinct shared-grain groups after join: {simulation.distinct_grain_key_count_after.toLocaleString()}</span>
+                            <span>M:N: {simulation.many_to_many ? "detected" : "not detected"}</span>
+                            <span className="sm:col-span-2 xl:col-span-4">{simulation.risk_summary}</span>
+                          </div>
+                          {simulation.measure_reconciliation.map((measure, index) => (
+                            <p key={`${simulation.id}-measure-${index}`} className="mt-2 text-[9px] text-slate-400">
+                              {measure.left_measure}: {measure.left_source_total ?? "n/a"} → {measure.left_joined_total ?? "n/a"}
+                              {measure.left_measure_changed ? " (changed)" : ""}
+                              {" · "}
+                              {measure.right_measure}: {measure.right_source_total ?? "n/a"} → {measure.right_joined_total ?? "n/a"}
+                              {measure.right_measure_changed ? " (changed)" : ""}
+                            </p>
+                          ))}
+                          <details className="mt-2">
+                            <summary className="cursor-pointer text-[9px] text-blue-200">
+                              Executed DuckDB SQL
+                            </summary>
+                            <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-black/20 p-2 text-[9px] leading-4 text-slate-400">
+                              {simulation.sql}
+                            </pre>
+                          </details>
+                        </details>
+                      ))}
+                    </div>
+                  </div>
+                  <p className="mt-4 text-[9px] leading-4 text-slate-600">
+                    Source: {joinValidation.source} · diagnostic raw-fact joins are not
+                    proposed model relationships · generated SQL was not executed against SQL Server.
+                  </p>
+                </>
+              ) : (
+                <p className="mt-4 rounded-lg border border-dashed border-white/10 px-3 py-5 text-center text-xs text-slate-500">
+                  Start a run to inspect persisted join-cardinality and measure-reconciliation evidence.
+                </p>
+              )}
+            </section>
           </section>
 
           <aside id="workflow-runs" ref={workflowRef} className="scroll-mt-24 space-y-6">
@@ -2036,6 +3399,7 @@ export default function Home() {
                 <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-blue-400" />Running</span>
                 <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-emerald-400" />Completed</span>
                 <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-amber-400" />Warning / approval</span>
+                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-amber-700" />Blocked</span>
                 <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-red-400" />Failed</span>
               </div>
               {runStatus && (
@@ -2043,8 +3407,10 @@ export default function Home() {
                   <span className="text-slate-500">Run status</span>
                   <span className={`font-medium ${
                     runStatus === "completed" ? "text-emerald-300" :
-                    runStatus === "failed" ? "text-red-300" : "text-blue-300"
-                  }`}>{runStatus.replace("_", " ")}</span>
+                    runStatus === "failed" ? "text-red-300" :
+                    runStatus === "waiting_for_approval" ? "text-amber-200" :
+                    runStatus === "cancelled" ? "text-slate-500" : "text-blue-300"
+                  }`}>{runStatus.replaceAll("_", " ")}</span>
                 </div>
               )}
               {artifacts.length > 0 && (
@@ -2233,7 +3599,10 @@ export default function Home() {
                     {inspectorNode?.data.status.replaceAll("_", " ") ?? "No node state"}
                   </p>
                   <p className="mt-2 text-[10px] leading-5 text-slate-500">
-                    This workflow performs deterministic DuckDB profiling, grouped candidate-key checks, relationship overlap/cardinality analysis, and completeness reporting. Dimensional modeling and join fan-out validation are handled in later phases.
+                    This workflow performs deterministic DuckDB profiling, grouped candidate-key checks,
+                    relationship overlap/cardinality analysis, completeness reporting, grain
+                    classification, dimensional model proposals, and real DuckDB join/fan-out
+                    simulations. High-risk findings pause at a persisted LangGraph approval checkpoint.
                   </p>
                 </div>
                 {inspectorOutput && (

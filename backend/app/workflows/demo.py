@@ -10,21 +10,35 @@ from uuid import uuid4
 import duckdb
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import settings
-from app.db.models import Artifact, Project, WorkflowEvent, WorkflowRun
+from app.db.models import (
+    ApprovalDecision,
+    ApprovalRequest,
+    Artifact,
+    Project,
+    WorkflowEvent,
+    WorkflowRun,
+)
 from app.db.session import SessionLocal
+from app.sample_erp.join_validation import validate_model_joins
 from app.sample_erp.keys_relationships import (
     analyze_relationship_completeness,
     discover_candidate_keys,
     infer_relationships,
 )
+from app.sample_erp.modeling import (
+    build_dimensional_model,
+    classify_table_grains,
+)
 from app.sample_erp.profiling import classify_tables, profile_tables
 from app.sample_erp.seed import read_table_metadata
 from app.schemas.api import ProjectScope, table_names_for_scope
 
-WORKFLOW_VERSION = "1.2.0"
+WORKFLOW_VERSION = "1.4.0"
 WORKFLOW_NODES = (
     {"id": "workflow_start", "label": "Start", "type": "event"},
     {"id": "validate_scope", "label": "Validate Sample Scope", "type": "task"},
@@ -47,6 +61,41 @@ WORKFLOW_NODES = (
         "id": "analyze_optionality",
         "label": "Analyze completeness & optionality",
         "type": "agent",
+    },
+    {
+        "id": "classify_table_grains",
+        "label": "Classify table grains",
+        "type": "agent",
+    },
+    {
+        "id": "design_dimensional_model",
+        "label": "Design dimensional model",
+        "type": "agent",
+    },
+    {
+        "id": "validate_join_model",
+        "label": "Validate join cardinality & fan-out",
+        "type": "agent",
+    },
+    {
+        "id": "publish_model_preview",
+        "label": "Publish independent model preview",
+        "type": "task",
+    },
+    {
+        "id": "model_review_policy",
+        "label": "Apply model risk policy",
+        "type": "gateway",
+    },
+    {
+        "id": "await_model_approval",
+        "label": "Human model review",
+        "type": "approval",
+    },
+    {
+        "id": "apply_model_decision",
+        "label": "Record model review outcome",
+        "type": "task",
     },
     {"id": "package_workflow", "label": "Package Scope Artifacts", "type": "task"},
     {"id": "workflow_end", "label": "Complete", "type": "event"},
@@ -105,8 +154,62 @@ WORKFLOW_EDGES = (
         "target": "analyze_optionality",
     },
     {
-        "id": "optionality-to-package",
+        "id": "optionality-to-grains",
         "source": "analyze_optionality",
+        "target": "classify_table_grains",
+    },
+    {
+        "id": "grains-to-model",
+        "source": "classify_table_grains",
+        "target": "design_dimensional_model",
+    },
+    {
+        "id": "model-to-join-validation",
+        "source": "design_dimensional_model",
+        "target": "validate_join_model",
+    },
+    {
+        "id": "model-to-preview",
+        "source": "design_dimensional_model",
+        "target": "publish_model_preview",
+    },
+    {
+        "id": "validation-to-policy",
+        "source": "validate_join_model",
+        "target": "model_review_policy",
+    },
+    {
+        "id": "policy-to-approval",
+        "source": "model_review_policy",
+        "target": "await_model_approval",
+        "label": "High risk",
+    },
+    {
+        "id": "policy-to-decision",
+        "source": "model_review_policy",
+        "target": "apply_model_decision",
+        "label": "Within policy",
+    },
+    {
+        "id": "approval-to-reevaluation",
+        "source": "await_model_approval",
+        "target": "validate_join_model",
+        "label": "Reject & re-evaluate",
+    },
+    {
+        "id": "approval-to-decision",
+        "source": "await_model_approval",
+        "target": "apply_model_decision",
+        "label": "Approve / alternative",
+    },
+    {
+        "id": "preview-to-package",
+        "source": "publish_model_preview",
+        "target": "package_workflow",
+    },
+    {
+        "id": "decision-to-package",
+        "source": "apply_model_decision",
         "target": "package_workflow",
     },
     {
@@ -131,6 +234,18 @@ class DemoState(TypedDict, total=False):
     candidate_keys: dict[str, Any]
     relationship_graph: dict[str, Any]
     relationship_completeness: dict[str, Any]
+    table_grains: dict[str, Any]
+    dimensional_model: dict[str, Any]
+    validate_join_model_artifact_id: str
+    join_validation_report: dict[str, Any]
+    model_review: dict[str, Any]
+    approval_request_id: str
+    approval_required: bool
+    approval_decision: dict[str, Any]
+    review_round: int
+    review_feedback: str
+    model_preview: dict[str, Any]
+    model_review_outcome: dict[str, Any]
 
 
 def _emit_event(run_id: str, event_type: str, payload: dict[str, Any]) -> None:
@@ -150,12 +265,19 @@ def _write_artifact(
 ) -> str:
     artifact_id = str(uuid4())
     with SessionLocal() as session:
+        latest_version = session.scalar(
+            select(Artifact.version)
+            .where(Artifact.run_id == run_id, Artifact.name == name)
+            .order_by(Artifact.version.desc())
+            .limit(1)
+        )
+        version = (latest_version or 0) + 1
         session.add(
             Artifact(
                 id=artifact_id,
                 run_id=run_id,
                 name=name,
-                version=1,
+                version=version,
                 producer_node=node_id,
                 content_type="application/json",
                 content_json=json.dumps(content, default=str),
@@ -168,7 +290,7 @@ def _write_artifact(
         {
             "artifact_id": artifact_id,
             "name": name,
-            "version": 1,
+            "version": version,
             "producer_node": node_id,
         },
     )
@@ -382,6 +504,392 @@ def _analyze_optionality(
     )
 
 
+def _classify_selected_grains(
+    state: DemoState,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    metadata_catalog = state.get("metadata_catalog")
+    profiles = state.get("table_profiles")
+    candidate_keys = state.get("candidate_keys")
+    relationship_graph = state.get("relationship_graph")
+    completeness = state.get("relationship_completeness")
+    if any(
+        value is None
+        for value in (
+            metadata_catalog,
+            profiles,
+            candidate_keys,
+            relationship_graph,
+            completeness,
+        )
+    ):
+        raise ValueError(
+            "Grain classification requires metadata, profiles, keys, "
+            "relationships, and completeness artifacts"
+        )
+    table_grains = classify_table_grains(
+        metadata_catalog,
+        profiles,
+        candidate_keys,
+        relationship_graph,
+        completeness,
+    )
+    return (
+        {
+            "name": "table_grains.json",
+            "summary": (
+                f"Classified {table_grains['summary']['tables_classified']} table grains; "
+                f"{table_grains['summary']['verified_grains']} have verified keys."
+            ),
+            "content": table_grains,
+        },
+        {"table_grains": table_grains},
+    )
+
+
+def _design_dimensional_model(
+    state: DemoState,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    metadata_catalog = state.get("metadata_catalog")
+    profiles = state.get("table_profiles")
+    candidate_keys = state.get("candidate_keys")
+    relationship_graph = state.get("relationship_graph")
+    completeness = state.get("relationship_completeness")
+    table_grains = state.get("table_grains")
+    if any(
+        value is None
+        for value in (
+            metadata_catalog,
+            profiles,
+            candidate_keys,
+            relationship_graph,
+            completeness,
+            table_grains,
+        )
+    ):
+        raise ValueError(
+            "Dimensional modeling requires completed grain and relationship artifacts"
+        )
+    dimensional_model = build_dimensional_model(
+        metadata_catalog,
+        profiles,
+        candidate_keys,
+        relationship_graph,
+        completeness,
+        table_grains,
+    )
+    return (
+        {
+            "name": "dimensional_model.json",
+            "summary": (
+                f"Designed {dimensional_model['summary']['fact_count']} separate facts "
+                f"and {dimensional_model['summary']['dimension_count']} dimensions; "
+                "warehouse objects remain proposals."
+            ),
+            "content": dimensional_model,
+        },
+        {"dimensional_model": dimensional_model},
+    )
+
+
+def _validate_join_model(
+    state: DemoState,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    metadata_catalog = state.get("metadata_catalog")
+    candidate_keys = state.get("candidate_keys")
+    relationship_graph = state.get("relationship_graph")
+    dimensional_model = state.get("dimensional_model")
+    if any(
+        value is None
+        for value in (
+            metadata_catalog,
+            candidate_keys,
+            relationship_graph,
+            dimensional_model,
+        )
+    ):
+        raise ValueError(
+            "Join validation requires metadata, keys, relationships, and model artifacts"
+        )
+    report = validate_model_joins(
+        settings.duckdb_sample_path,
+        metadata_catalog,
+        candidate_keys,
+        relationship_graph,
+        dimensional_model,
+    )
+    report["review_cycle"] = state.get("review_round", 1)
+    if state.get("review_feedback"):
+        report["review_feedback"] = state["review_feedback"]
+    return (
+        {
+            "name": "join_validation_report.json",
+            "summary": (
+                f"Simulated {report['summary']['direct_relationships_checked']} "
+                f"dimension joins and {report['summary']['cross_fact_pairs_checked']} "
+                f"independent fact pairs; found "
+                f"{report['summary']['high_risk_findings']} high-risk findings."
+            ),
+            "content": report,
+        },
+        {"join_validation_report": report},
+    )
+
+
+def _publish_model_preview(
+    state: DemoState,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    dimensional_model = state.get("dimensional_model")
+    if dimensional_model is None:
+        raise ValueError("Model preview requires a dimensional model")
+    preview = {
+        "status": "ready_for_review",
+        "execution_status": dimensional_model["execution_status"],
+        "fact_count": dimensional_model["summary"]["fact_count"],
+        "dimension_count": dimensional_model["summary"]["dimension_count"],
+        "fact_names": [fact["name"] for fact in dimensional_model["facts"]],
+        "dimension_names": [
+            dimension["name"] for dimension in dimensional_model["dimensions"]
+        ],
+        "completed_independently_of_join_review": True,
+    }
+    return (
+        {
+            "name": "model_preview.json",
+            "summary": "Prepared the model preview while join-risk review proceeds.",
+            "content": preview,
+        },
+        {"model_preview": preview},
+    )
+
+
+def _review_model_policy(
+    state: DemoState,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    report = state.get("join_validation_report")
+    if report is None:
+        raise ValueError("Model risk policy requires a join-validation report")
+    high_risk_findings = [
+        finding for finding in report["findings"] if finding["risk_level"] == "high"
+    ]
+    review_round = state.get("review_round", 1)
+    approval_request_id: str | None = None
+    review = {
+        "risk_level": "high"
+        if high_risk_findings
+        else "medium"
+        if report["summary"]["medium_risk_checks"]
+        else "low",
+        "approval_required": bool(high_risk_findings),
+        "review_cycle": review_round,
+        "finding_ids": [finding["id"] for finding in high_risk_findings],
+        "findings": high_risk_findings,
+        "recommended_action": "keep_facts_separate",
+    }
+
+    if high_risk_findings:
+        evidence_artifact_id = state.get("validate_join_model_artifact_id")
+        if evidence_artifact_id is None:
+            raise ValueError("Join validation evidence artifact is missing")
+        alternatives = [
+            {
+                "id": "keep_facts_separate",
+                "label": "Keep independent facts separate",
+                "impact": (
+                    "Preserves each fact at its verified source grain and avoids "
+                    "raw-row multiplication."
+                ),
+            },
+            {
+                "id": "aggregate_independent_facts",
+                "label": "Compare only after aggregation to the common grain",
+                "impact": (
+                    "Allows comparison after separately aggregating each fact to "
+                    "Company + PONum + POLine."
+                ),
+            },
+        ]
+        request_payload = {
+            "reason_code": "CROSS_FACT_FANOUT_RISK",
+            "risk_level": "high",
+            "title": "Review independent-fact join fan-out",
+            "summary": (
+                f"{len(high_risk_findings)} high-risk finding(s) show that raw "
+                "independent fact joins can multiply rows."
+            ),
+            "affected_node": "validate_join_model",
+            "blocked_downstream_nodes": [
+                "apply_model_decision",
+                "package_workflow",
+                "workflow_end",
+            ],
+            "proposed_action": "keep_facts_separate",
+            "alternatives": alternatives,
+            "finding_ids": review["finding_ids"],
+            "evidence_artifact_id": evidence_artifact_id,
+            "evidence_artifact_version": 1,
+            "review_cycle": review_round,
+        }
+        with SessionLocal() as session:
+            evidence = session.get(Artifact, evidence_artifact_id)
+            if evidence is None:
+                raise ValueError("Join-validation evidence artifact was not persisted")
+            request_payload["evidence_artifact_version"] = evidence.version
+            approval_request = ApprovalRequest(
+                run_id=state["run_id"],
+                node_id="validate_join_model",
+                status="pending",
+                risk_level="high",
+                title=request_payload["title"],
+                summary=request_payload["summary"],
+                artifact_id=evidence.id,
+                artifact_version=evidence.version,
+                evaluation_cycle=review_round,
+                request_json=json.dumps(request_payload),
+            )
+            session.add(approval_request)
+            session.commit()
+            approval_request_id = approval_request.id
+        request_payload["id"] = approval_request_id
+        review["approval_request_id"] = approval_request_id
+
+    return (
+        {
+            "name": "model_review.json",
+            "summary": (
+                "High-risk findings require approval."
+                if high_risk_findings
+                else "Join findings are within automatic review policy."
+            ),
+            "content": review,
+        },
+        {
+            "model_review": review,
+            "approval_request_id": approval_request_id or "",
+            "approval_required": bool(high_risk_findings),
+        },
+    )
+
+
+def _route_model_review(state: DemoState) -> str:
+    run_id = state["run_id"]
+    approval_required = state.get("approval_required", False)
+    selected_node = (
+        "await_model_approval" if approval_required else "apply_model_decision"
+    )
+    skipped_node = "await_model_approval" if not approval_required else None
+    _emit_event(
+        run_id,
+        "branch_selected",
+        {
+            "gateway_node": "model_review_policy",
+            "selected_node": selected_node,
+            "skipped_node": skipped_node,
+        },
+    )
+    if skipped_node:
+        _mark_node(
+            run_id,
+            skipped_node,
+            "skipped",
+            reason="No high-risk findings require human approval.",
+        )
+    return "approval" if approval_required else "continue"
+
+
+def _await_model_approval(
+    state: DemoState,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    request_id = state.get("approval_request_id")
+    if not request_id:
+        raise ValueError("Approval checkpoint has no persisted approval request")
+    decision = interrupt(
+        {
+            "approval_request_id": request_id,
+            "run_id": state["run_id"],
+            "required_action": ["approve", "reject", "choose_alternative"],
+        }
+    )
+    if not isinstance(decision, dict) or decision.get("action") not in {
+        "approve",
+        "reject",
+        "choose_alternative",
+    }:
+        raise ValueError("Approval checkpoint received an invalid decision")
+    return (
+        {
+            "name": "approval_decision.json",
+            "summary": f"Human reviewer selected {decision['action']}.",
+            "content": decision,
+        },
+        {
+            "approval_decision": decision,
+            "review_round": state.get("review_round", 1)
+            + (1 if decision["action"] == "reject" else 0),
+            "review_feedback": decision["comment"]
+            if decision["action"] == "reject"
+            else state.get("review_feedback", ""),
+        },
+    )
+
+
+def _route_approval_decision(state: DemoState) -> str:
+    decision = state.get("approval_decision")
+    if decision is None:
+        raise ValueError("Approval checkpoint resumed without a decision")
+    rejected = decision["action"] == "reject"
+    selected_node = "validate_join_model" if rejected else "apply_model_decision"
+    _emit_event(
+        state["run_id"],
+        "branch_selected",
+        {
+            "gateway_node": "await_model_approval",
+            "selected_node": selected_node,
+            "skipped_node": "apply_model_decision" if rejected else None,
+        },
+    )
+    if rejected:
+        return "reevaluate"
+    return "apply"
+
+
+def _apply_model_decision(
+    state: DemoState,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    decision = state.get("approval_decision")
+    if decision is None:
+        outcome = {
+            "status": "automatic",
+            "strategy": "keep_facts_separate",
+            "summary": "No high-risk findings required a human decision.",
+        }
+    elif decision["action"] == "choose_alternative":
+        outcome = {
+            "status": "approved_with_alternative",
+            "action": decision["action"],
+            "strategy": decision["alternative"],
+            "approver": decision["approver"],
+            "comment": decision["comment"],
+        }
+    else:
+        outcome = {
+            "status": "approved",
+            "action": decision["action"],
+            "strategy": "keep_facts_separate",
+            "approver": decision["approver"],
+            "comment": decision["comment"],
+        }
+    return (
+        {
+            "name": "model_review_outcome.json",
+            "summary": outcome["summary"]
+            if "summary" in outcome
+            else f"Review outcome: {outcome['status']}.",
+            "content": outcome,
+        },
+        {"model_review_outcome": outcome},
+    )
+
+
 def _mark_workflow_event(state: DemoState, node_id: str) -> dict[str, Any]:
     run_id = state["run_id"]
     _mark_node(run_id, node_id, "running")
@@ -439,6 +947,13 @@ def _package_workflow(state: DemoState) -> tuple[dict[str, Any], dict[str, Any]]
             "candidate_keys.json",
             "relationship_graph.json",
             "relationship_completeness.json",
+            "table_grains.json",
+            "dimensional_model.json",
+            "join_validation_report.json",
+            "model_preview.json",
+            "model_review.json",
+            "approval_decision.json",
+            "model_review_outcome.json",
             "workflow_manifest.json",
         ],
         "execution_mode": "local_duckdb_sample",
@@ -520,6 +1035,62 @@ def create_demo_graph(checkpointer: AsyncSqliteSaver):
         ),
     )
     graph.add_node(
+        "classify_table_grains",
+        lambda state: _node(
+            state,
+            "classify_table_grains",
+            _classify_selected_grains,
+        ),
+    )
+    graph.add_node(
+        "design_dimensional_model",
+        lambda state: _node(
+            state,
+            "design_dimensional_model",
+            _design_dimensional_model,
+        ),
+    )
+    graph.add_node(
+        "validate_join_model",
+        lambda state: _node(
+            state,
+            "validate_join_model",
+            _validate_join_model,
+        ),
+    )
+    graph.add_node(
+        "publish_model_preview",
+        lambda state: _node(
+            state,
+            "publish_model_preview",
+            _publish_model_preview,
+        ),
+    )
+    graph.add_node(
+        "model_review_policy",
+        lambda state: _node(
+            state,
+            "model_review_policy",
+            _review_model_policy,
+        ),
+    )
+    graph.add_node(
+        "await_model_approval",
+        lambda state: _node(
+            state,
+            "await_model_approval",
+            _await_model_approval,
+        ),
+    )
+    graph.add_node(
+        "apply_model_decision",
+        lambda state: _node(
+            state,
+            "apply_model_decision",
+            _apply_model_decision,
+        ),
+    )
+    graph.add_node(
         "package_workflow",
         lambda state: _node(state, "package_workflow", _package_workflow),
     )
@@ -544,7 +1115,30 @@ def create_demo_graph(checkpointer: AsyncSqliteSaver):
     graph.add_edge("classify_tables", "discover_candidate_keys")
     graph.add_edge("discover_candidate_keys", "infer_relationships")
     graph.add_edge("infer_relationships", "analyze_optionality")
-    graph.add_edge("analyze_optionality", "package_workflow")
+    graph.add_edge("analyze_optionality", "classify_table_grains")
+    graph.add_edge("classify_table_grains", "design_dimensional_model")
+    graph.add_edge("design_dimensional_model", "validate_join_model")
+    graph.add_edge("design_dimensional_model", "publish_model_preview")
+    graph.add_edge("validate_join_model", "model_review_policy")
+    graph.add_conditional_edges(
+        "model_review_policy",
+        _route_model_review,
+        {
+            "approval": "await_model_approval",
+            "continue": "apply_model_decision",
+        },
+    )
+    graph.add_conditional_edges(
+        "await_model_approval",
+        _route_approval_decision,
+        {
+            "reevaluate": "validate_join_model",
+            "apply": "apply_model_decision",
+        },
+    )
+    graph.add_edge(
+        ["publish_model_preview", "apply_model_decision"], "package_workflow"
+    )
     graph.add_edge("package_workflow", "workflow_end")
     graph.add_edge("workflow_end", END)
     return graph.compile(checkpointer=checkpointer)
@@ -559,6 +1153,116 @@ def _set_run_status(run_id: str, status: str, error: str | None = None) -> None:
         run.error = error
         run.updated_at = datetime.now(UTC)
         session.commit()
+
+
+def _pause_if_approval_pending(run_id: str) -> bool:
+    with SessionLocal() as session:
+        approval = session.scalar(
+            select(ApprovalRequest)
+            .where(
+                ApprovalRequest.run_id == run_id,
+                ApprovalRequest.status == "pending",
+            )
+            .order_by(ApprovalRequest.created_at.desc())
+            .limit(1)
+        )
+        if approval is None:
+            return False
+        request_payload = json.loads(approval.request_json)
+        request_payload["id"] = approval.id
+        request_payload["status"] = approval.status
+        request_payload["created_at"] = approval.created_at.isoformat()
+
+    _set_run_status(run_id, "waiting_for_approval")
+    _mark_node(
+        run_id,
+        "await_model_approval",
+        "waiting_for_approval",
+        approval_request_id=approval.id,
+    )
+    for node_id in request_payload["blocked_downstream_nodes"]:
+        _mark_node(
+            run_id,
+            node_id,
+            "blocked",
+            approval_request_id=approval.id,
+        )
+    _emit_event(
+        run_id,
+        "HITL_REQUIRED",
+        {
+            **request_payload,
+            "artifact_ids": [approval.artifact_id] if approval.artifact_id else [],
+            "status": "waiting_for_approval",
+        },
+    )
+    _emit_event(run_id, "run_status", {"status": "waiting_for_approval"})
+    return True
+
+
+def _update_decision_result(decision_id: str, result: dict[str, Any]) -> None:
+    with SessionLocal() as session:
+        decision = session.get(ApprovalDecision, decision_id)
+        if decision is None:
+            raise LookupError(f"Approval decision {decision_id} does not exist")
+        decision.resulting_state_json = json.dumps(result, default=str)
+        session.commit()
+
+
+async def resume_run(
+    run_id: str,
+    graph: Any,
+    decision_id: str,
+    resume_value: dict[str, Any],
+) -> None:
+    _set_run_status(run_id, "running")
+    _emit_event(run_id, "run_status", {"status": "running"})
+    try:
+        await graph.ainvoke(
+            Command(resume=resume_value),
+            config={"configurable": {"thread_id": run_id}},
+        )
+    except (
+        RuntimeError,
+        ValueError,
+        OSError,
+        TypeError,
+        KeyError,
+        duckdb.Error,
+        sqlite3.Error,
+        SQLAlchemyError,
+    ) as error:
+        _set_run_status(run_id, "failed", str(error))
+        _update_decision_result(
+            decision_id,
+            {"status": "failed", "error": str(error)},
+        )
+        _emit_event(run_id, "run_status", {"status": "failed", "error": str(error)})
+        return
+
+    if _pause_if_approval_pending(run_id):
+        with SessionLocal() as session:
+            next_approval_id = session.scalar(
+                select(ApprovalRequest.id)
+                .where(
+                    ApprovalRequest.run_id == run_id,
+                    ApprovalRequest.status == "pending",
+                )
+                .order_by(ApprovalRequest.created_at.desc())
+                .limit(1)
+            )
+        _update_decision_result(
+            decision_id,
+            {
+                "status": "waiting_for_approval",
+                "next_approval_request_id": next_approval_id,
+            },
+        )
+        return
+
+    _set_run_status(run_id, "completed")
+    _update_decision_result(decision_id, {"status": "completed"})
+    _emit_event(run_id, "run_status", {"status": "completed"})
 
 
 async def execute_run(run_id: str, graph: Any) -> None:
@@ -597,6 +1301,9 @@ async def execute_run(run_id: str, graph: Any) -> None:
     ) as error:
         _set_run_status(run_id, "failed", str(error))
         _emit_event(run_id, "run_status", {"status": "failed", "error": str(error)})
+        return
+
+    if _pause_if_approval_pending(run_id):
         return
 
     _set_run_status(run_id, "completed")
