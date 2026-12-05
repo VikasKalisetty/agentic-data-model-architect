@@ -1,0 +1,19 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    app_name: str = "ModelCraft"
+    environment: str = "development"
+    api_prefix: str = "/api"
+    cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    duckdb_sample_path: str = "backend/data/epicor_sample.duckdb"
+    sqlite_app_state_path: str = "backend/data/app_state.db"
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+
+settings = Settings()
