@@ -63,6 +63,9 @@ def test_seed_scope_workflow_and_sse_artifacts(
         assert node_statuses["route_metadata"] == "completed"
         assert node_statuses["profile_tables"] == "completed"
         assert node_statuses["classify_tables"] == "completed"
+        assert node_statuses["discover_candidate_keys"] == "completed"
+        assert node_statuses["infer_relationships"] == "completed"
+        assert node_statuses["analyze_optionality"] == "completed"
         assert node_statuses["package_workflow"] == "completed"
         assert node_statuses["workflow_end"] == "completed"
         selected_node = (
@@ -110,6 +113,9 @@ def test_seed_scope_workflow_and_sse_artifacts(
             "metadata_catalog.json",
             "table_profiles.json",
             "table_classification.json",
+            "candidate_keys.json",
+            "relationship_graph.json",
+            "relationship_completeness.json",
             "workflow_manifest.json",
         }
         metadata_artifact = next(
@@ -148,6 +154,63 @@ def test_seed_scope_workflow_and_sse_artifacts(
         ).json()["content"]
         assert len(classifications["tables"]) == 16
         assert classifications["counts"]["active_relevant"] == 16
+
+        key_artifact = next(
+            artifact
+            for artifact in artifacts
+            if artifact["name"] == "candidate_keys.json"
+        )
+        candidate_keys = client.get(f"/api/artifacts/{key_artifact['id']}").json()[
+            "content"
+        ]
+        keys_by_table = {
+            table["name"]: [key["columns"] for key in table["business_keys"]]
+            for table in candidate_keys["tables"]
+        }
+        assert ["Company", "PONum"] in keys_by_table["POHeader"]
+        assert ["Company", "POLine", "PONum"] in keys_by_table["PODetail"]
+        assert ["Company", "POLine", "PONum", "PORelNum"] in keys_by_table["PORel"]
+
+        relationship_artifact = next(
+            artifact
+            for artifact in artifacts
+            if artifact["name"] == "relationship_graph.json"
+        )
+        relationships = client.get(
+            f"/api/artifacts/{relationship_artifact['id']}"
+        ).json()["content"]
+        line_release = next(
+            relationship
+            for relationship in relationships["relationships"]
+            if relationship["parent_table"] == "PODetail"
+            and relationship["child_table"] == "PORel"
+        )
+        assert line_release["cardinality"] == "1:N"
+        assert line_release["evidence"]["orphan_child_rows"] == 0
+
+        completeness_artifact = next(
+            artifact
+            for artifact in artifacts
+            if artifact["name"] == "relationship_completeness.json"
+        )
+        completeness = client.get(
+            f"/api/artifacts/{completeness_artifact['id']}"
+        ).json()["content"]
+        assert completeness["summary"]["missing_porrel_parent_rows"] == 12
+        assert completeness["summary"]["orphan_records_by_child_table"] == {
+            "RcvDtl": 6,
+            "APInvDtl": 6,
+        }
+        manifest_artifact = next(
+            artifact
+            for artifact in artifacts
+            if artifact["name"] == "workflow_manifest.json"
+        )
+        manifest = client.get(f"/api/artifacts/{manifest_artifact['id']}").json()[
+            "content"
+        ]
+        assert manifest["workflow_version"] == "1.2.0"
+        assert "relationship_completeness.json" in manifest["artifacts_available"]
 
 
 def test_full_scope_run_keeps_empty_tables_relevant(tmp_path, monkeypatch) -> None:

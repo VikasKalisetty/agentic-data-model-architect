@@ -761,7 +761,7 @@ agentic-data-model-architect/
 
 Work in phases, keep the app runnable after each phase, and test each phase before moving on.
 
-**Sequencing note:** The default remains Phase 0 through Phase 8 in order. If an explicitly requested phase is implemented out of order, verify its prerequisites and integration contracts, test the boundary with already-completed phases, and then continue in the documented order. In this repository, Phase 2 (sample data, persistence, API, and SSE workflow) was completed before Phase 1 (workspace UI); Phase 1 was subsequently integrated against those APIs. No persistence migration was required. Phases 1-3 are now complete; Phase 4 is next.
+**Sequencing note:** The default remains Phase 0 through Phase 8 in order. If an explicitly requested phase is implemented out of order, verify its prerequisites and integration contracts, test the boundary with already-completed phases, and then continue in the documented order. In this repository, Phase 2 (sample data, persistence, API, and SSE workflow) was completed before Phase 1 (workspace UI); Phase 1 was subsequently integrated against those APIs. No persistence migration was required. Phases 1-4 are now complete; Phase 5 is next.
 
 ## Phase 0 — Project foundation
 - Inspect existing repository before changing files.
@@ -815,6 +815,8 @@ Acceptance:
 - `POHeader` discovers `Company + PONum`, `PODetail` discovers `Company + PONum + POLine`, `PORel` discovers `Company + PONum + POLine + PORelNum`.
 - Redundant supersets and `SysRowID` are rejected with logged SQL evidence.
 - Missing `PORel` rows and orphan records are quantified accurately.
+
+Implementation: Completed. The workflow persists `candidate_keys.json`, `relationship_graph.json`, and `relationship_completeness.json`. Candidate keys use bounded grouped SQL tests with explicit null and minimality evidence; relationships require observed value overlap, and completeness reports optionality, missing releases, and orphan receipt/invoice details. Findings outside a run's verified scope are labeled unverified or not in scope rather than reported as zero. Screen 7 presents filterable key evidence and a verified relationship graph.
 
 ## Phase 5 — Grain classification & dimensional modeling
 - Implement Grain Classification Agent across Purchasing, Receiving, AP, and Inventory tables.

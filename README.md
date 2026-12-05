@@ -30,9 +30,9 @@ Generated T-SQL is never executed against a live SQL Server instance in the demo
 
 ## Status
 
-Phases 0, 1, and 2 are complete. Phase 2's DuckDB seed, persistence, APIs, and SSE workflow were implemented before the Phase 1 workspace, then Phase 1 was integrated against those contracts. That ordering caused no persistence or API incompatibility: the UI consumes the persisted project, run, workflow, event, and artifact endpoints. Integration added the recent-runs endpoint and aligned the backend graph, frontend canvas, and tests around the conditional Ice-metadata branch.
+Phases 0 through 4 are complete. Phase 2's DuckDB seed, persistence, APIs, and SSE workflow were implemented before the Phase 1 workspace, then Phase 1 was integrated against those contracts. That ordering caused no persistence or API incompatibility: the UI consumes the persisted project, run, workflow, event, and artifact endpoints. Integration added the recent-runs endpoint and aligned the backend graph, frontend canvas, and tests around the conditional Ice-metadata branch.
 
-The current workspace includes the dashboard, scope configurator, recent-run restoration, node/edge inspectors, artifact downloads, and a searchable Source Explorer. Phase 3 performs read-only DuckDB metadata discovery and exact column/table profiling, persists `metadata_catalog.json`, `table_profiles.json`, and `table_classification.json`, and retains zero-row tables as `empty_but_relevant`. Phase 4 (candidate keys, relationships, and optionality) is next; dimensional modeling, join validation, HITL approval/resume, and T-SQL generation remain future work.
+The current workspace includes the dashboard, scope configurator, recent-run restoration, node/edge inspectors, artifact downloads, and a searchable Source Explorer. Phase 3 performs read-only DuckDB metadata discovery and exact column/table profiling, persists `metadata_catalog.json`, `table_profiles.json`, and `table_classification.json`, and retains zero-row tables as `empty_but_relevant`. Phase 4 discovers minimal candidate keys with grouped SQL/null evidence, verifies relationships with SQL overlap/cardinality checks, and reports optionality, missing releases, and orphan receipt/invoice details. Findings without verified in-scope evidence are not presented as zero. Screen 7 reads these persisted artifacts; dimensional modeling, join validation, HITL approval/resume, and T-SQL generation remain future work.
 
 ## Local development
 
@@ -71,7 +71,7 @@ You may also run both services with `./scripts/dev.sh`. To regenerate the determ
 - `GET /api/runs/{id}/workflow` and `GET /api/runs/{id}/artifacts`
 - `GET /api/artifacts/{id}` and `GET /api/artifacts/{id}/download`
 
-Completed runs persist scope validation, metadata catalog, table profile, classification, and workflow manifest artifacts. The Source Explorer reads these versioned run artifacts to show observed nulls, distinct counts, min/max, sample values, duplicate patterns, and classifications.
+Completed runs persist scope validation, metadata catalog, table profile, classification, candidate keys, relationship graph, relationship completeness, and workflow manifest artifacts. The Source Explorer and Keys & Relationships screen read these versioned run artifacts to show observed nulls, distinct counts, min/max, sample values, duplicate patterns, SQL key evidence, verified joins, and completeness findings.
 
 Run backend checks:
 

@@ -15,11 +15,16 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.config import settings
 from app.db.models import Artifact, Project, WorkflowEvent, WorkflowRun
 from app.db.session import SessionLocal
+from app.sample_erp.keys_relationships import (
+    analyze_relationship_completeness,
+    discover_candidate_keys,
+    infer_relationships,
+)
 from app.sample_erp.profiling import classify_tables, profile_tables
 from app.sample_erp.seed import read_table_metadata
 from app.schemas.api import ProjectScope, table_names_for_scope
 
-WORKFLOW_VERSION = "1.1.0"
+WORKFLOW_VERSION = "1.2.0"
 WORKFLOW_NODES = (
     {"id": "workflow_start", "label": "Start", "type": "event"},
     {"id": "validate_scope", "label": "Validate Sample Scope", "type": "task"},
@@ -32,6 +37,17 @@ WORKFLOW_NODES = (
     {"id": "discover_without_ice", "label": "Discover catalog only", "type": "agent"},
     {"id": "profile_tables", "label": "Profile selected tables", "type": "agent"},
     {"id": "classify_tables", "label": "Classify table relevance", "type": "agent"},
+    {
+        "id": "discover_candidate_keys",
+        "label": "Discover candidate keys",
+        "type": "agent",
+    },
+    {"id": "infer_relationships", "label": "Verify relationships", "type": "agent"},
+    {
+        "id": "analyze_optionality",
+        "label": "Analyze completeness & optionality",
+        "type": "agent",
+    },
     {"id": "package_workflow", "label": "Package Scope Artifacts", "type": "task"},
     {"id": "workflow_end", "label": "Complete", "type": "event"},
 )
@@ -74,8 +90,23 @@ WORKFLOW_EDGES = (
         "target": "classify_tables",
     },
     {
-        "id": "classification-to-package",
+        "id": "classification-to-keys",
         "source": "classify_tables",
+        "target": "discover_candidate_keys",
+    },
+    {
+        "id": "keys-to-relationships",
+        "source": "discover_candidate_keys",
+        "target": "infer_relationships",
+    },
+    {
+        "id": "relationships-to-optionality",
+        "source": "infer_relationships",
+        "target": "analyze_optionality",
+    },
+    {
+        "id": "optionality-to-package",
+        "source": "analyze_optionality",
         "target": "package_workflow",
     },
     {
@@ -97,6 +128,9 @@ class DemoState(TypedDict, total=False):
     metadata_catalog: dict[str, Any]
     table_profiles: dict[str, Any]
     table_classification: dict[str, Any]
+    candidate_keys: dict[str, Any]
+    relationship_graph: dict[str, Any]
+    relationship_completeness: dict[str, Any]
 
 
 def _emit_event(run_id: str, event_type: str, payload: dict[str, Any]) -> None:
@@ -270,6 +304,84 @@ def _classify_selected_tables(
     )
 
 
+def _discover_candidate_keys(
+    state: DemoState,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    metadata_catalog = state.get("metadata_catalog")
+    profiles = state.get("table_profiles")
+    if metadata_catalog is None or profiles is None:
+        raise ValueError(
+            "Candidate key discovery requires metadata and profiling artifacts"
+        )
+    candidate_keys = discover_candidate_keys(
+        settings.duckdb_sample_path,
+        state["table_names"],
+        metadata_catalog,
+        profiles,
+    )
+    return (
+        {
+            "name": "candidate_keys.json",
+            "summary": (
+                f"Tested {candidate_keys['summary']['sql_candidates_tested']} bounded "
+                f"SQL candidates and found "
+                f"{candidate_keys['summary']['minimal_business_keys']} minimal business keys."
+            ),
+            "content": candidate_keys,
+        },
+        {"candidate_keys": candidate_keys},
+    )
+
+
+def _infer_relationships(
+    state: DemoState,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    candidate_keys = state.get("candidate_keys")
+    metadata_catalog = state.get("metadata_catalog")
+    if candidate_keys is None or metadata_catalog is None:
+        raise ValueError("Relationship discovery requires candidate keys and metadata")
+    relationship_graph = infer_relationships(
+        settings.duckdb_sample_path,
+        state["table_names"],
+        candidate_keys,
+        metadata_catalog,
+    )
+    return (
+        {
+            "name": "relationship_graph.json",
+            "summary": (
+                f"Verified {relationship_graph['summary']['confirmed_relationships']} "
+                "relationships with SQL value-overlap evidence."
+            ),
+            "content": relationship_graph,
+        },
+        {"relationship_graph": relationship_graph},
+    )
+
+
+def _analyze_optionality(
+    state: DemoState,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    relationship_graph = state.get("relationship_graph")
+    if relationship_graph is None:
+        raise ValueError("Completeness analysis requires a verified relationship graph")
+    completeness = analyze_relationship_completeness(relationship_graph)
+    release_summary = (
+        f"Measured {completeness['summary']['missing_porrel_parent_rows']} "
+        "PO detail rows without releases"
+        if completeness["summary"]["missing_porrel_status"] == "verified"
+        else "PO release completeness is unverified for this scope"
+    )
+    return (
+        {
+            "name": "relationship_completeness.json",
+            "summary": f"{release_summary}; quantified in-scope child orphan status.",
+            "content": completeness,
+        },
+        {"relationship_completeness": completeness},
+    )
+
+
 def _mark_workflow_event(state: DemoState, node_id: str) -> dict[str, Any]:
     run_id = state["run_id"]
     _mark_node(run_id, node_id, "running")
@@ -324,6 +436,9 @@ def _package_workflow(state: DemoState) -> tuple[dict[str, Any], dict[str, Any]]
             "metadata_catalog.json",
             "table_profiles.json",
             "table_classification.json",
+            "candidate_keys.json",
+            "relationship_graph.json",
+            "relationship_completeness.json",
             "workflow_manifest.json",
         ],
         "execution_mode": "local_duckdb_sample",
@@ -381,6 +496,30 @@ def create_demo_graph(checkpointer: AsyncSqliteSaver):
         ),
     )
     graph.add_node(
+        "discover_candidate_keys",
+        lambda state: _node(
+            state,
+            "discover_candidate_keys",
+            _discover_candidate_keys,
+        ),
+    )
+    graph.add_node(
+        "infer_relationships",
+        lambda state: _node(
+            state,
+            "infer_relationships",
+            _infer_relationships,
+        ),
+    )
+    graph.add_node(
+        "analyze_optionality",
+        lambda state: _node(
+            state,
+            "analyze_optionality",
+            _analyze_optionality,
+        ),
+    )
+    graph.add_node(
         "package_workflow",
         lambda state: _node(state, "package_workflow", _package_workflow),
     )
@@ -402,7 +541,10 @@ def create_demo_graph(checkpointer: AsyncSqliteSaver):
     graph.add_edge("discover_with_ice", "profile_tables")
     graph.add_edge("discover_without_ice", "profile_tables")
     graph.add_edge("profile_tables", "classify_tables")
-    graph.add_edge("classify_tables", "package_workflow")
+    graph.add_edge("classify_tables", "discover_candidate_keys")
+    graph.add_edge("discover_candidate_keys", "infer_relationships")
+    graph.add_edge("infer_relationships", "analyze_optionality")
+    graph.add_edge("analyze_optionality", "package_workflow")
     graph.add_edge("package_workflow", "workflow_end")
     graph.add_edge("workflow_end", END)
     return graph.compile(checkpointer=checkpointer)

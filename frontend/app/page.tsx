@@ -92,6 +92,112 @@ type TableClassification = {
     | "uncertain";
   rationale: string;
 };
+type KeyEvidence = {
+  columns: string[];
+  row_count: number;
+  duplicate_count: number;
+  null_count: number;
+  uniqueness_sql: string;
+  null_sql: string;
+  outcome: string;
+  is_business_key: boolean;
+  rationale: string;
+  minimal_subset?: string[];
+};
+type CandidateKeyTable = {
+  schema: string;
+  name: string;
+  module: string;
+  priority: number;
+  row_count: number;
+  declared_database_keys: {
+    primary_keys: Array<{ name: string; columns: string[] }>;
+    unique_constraints: Array<{ name: string; columns: string[] }>;
+  };
+  observed_unique_columns: Array<{
+    column: string;
+    null_count: number;
+    duplicate_count: number;
+    is_system_column: boolean;
+  }>;
+  business_keys: Array<{
+    columns: string[];
+    row_count: number;
+    duplicate_count: number;
+    null_count: number;
+    rationale: string;
+  }>;
+  sql_evidence: KeyEvidence[];
+};
+type Relationship = {
+  id: string;
+  parent_table: string;
+  child_table: string;
+  parent_module: string;
+  child_module: string;
+  parent_priority: number;
+  child_priority: number;
+  columns: string[];
+  cardinality: "1:1" | "1:N";
+  child_to_parent_cardinality: "1:1" | "N:1";
+  referential_match_percent: number;
+  complete_reference_match_percent: number;
+  confidence: "high" | "medium" | "low";
+  evidence: {
+    child_row_count: number;
+    incomplete_reference_rows: number;
+    matching_child_rows: number;
+    orphan_child_rows: number;
+    parent_key_count: number;
+    matched_parent_count: number;
+    parent_without_children: number;
+    max_child_rows_per_parent: number;
+    duplicate_child_rows: number;
+    sql: string;
+  };
+};
+type RelationshipGraph = {
+  relationships: Relationship[];
+  summary: {
+    confirmed_relationships: number;
+    rejected_no_overlap: number;
+    one_to_one: number;
+    one_to_many: number;
+  };
+};
+type RelationshipCompleteness = {
+  relationship_id: string;
+  parent_table: string;
+  child_table: string;
+  columns: string[];
+  optionality: "mandatory" | "optional" | "conditional" | "unknown";
+  child_row_count: number;
+  matching_child_rows: number;
+  incomplete_reference_rows: number;
+  orphan_child_rows: number;
+  parent_key_count: number;
+  matched_parent_count: number;
+  parent_without_children: number;
+  referential_match_percent: number;
+  safe_strategy: string;
+  sql_evidence: string;
+};
+type RelationshipCompletenessArtifact = {
+  relationships: RelationshipCompleteness[];
+  summary: {
+    relationship_count: number;
+    optionality_counts: Record<RelationshipCompleteness["optionality"], number>;
+    missing_porrel_parent_rows: number | null;
+    missing_porrel_status: "verified" | "unverified" | "not_in_scope";
+    orphan_records_by_child_table: Record<string, number | null>;
+    orphan_analysis_status_by_child_table: Record<
+      string,
+      "verified" | "unverified" | "not_in_scope"
+    >;
+  };
+};
+type RelationshipCompletenessSummary =
+  RelationshipCompletenessArtifact["summary"];
 type DiscoveredTableMetadata = {
   description?: string;
   grain_hint: string;
@@ -208,15 +314,33 @@ const initialNodes: WorkflowFlowNode[] = [
     data: { label: "Classify table relevance", status: "not_started" },
   },
   {
+    id: "discover_candidate_keys",
+    type: "agent",
+    position: { x: 160, y: 655 },
+    data: { label: "Discover candidate keys", status: "not_started" },
+  },
+  {
+    id: "infer_relationships",
+    type: "agent",
+    position: { x: 160, y: 765 },
+    data: { label: "Verify relationships", status: "not_started" },
+  },
+  {
+    id: "analyze_optionality",
+    type: "agent",
+    position: { x: 160, y: 875 },
+    data: { label: "Analyze completeness & optionality", status: "not_started" },
+  },
+  {
     id: "package_workflow",
     type: "task",
-    position: { x: 160, y: 655 },
+    position: { x: 160, y: 985 },
     data: { label: "Package scope artifacts", status: "not_started" },
   },
   {
     id: "workflow_end",
     type: "event",
-    position: { x: 180, y: 765 },
+    position: { x: 180, y: 1095 },
     data: { label: "Complete", status: "not_started" },
   },
 ];
@@ -267,8 +391,26 @@ const initialEdges: Edge[] = [
     type: "smoothstep",
   },
   {
-    id: "classification-to-package",
+    id: "classification-to-keys",
     source: "classify_tables",
+    target: "discover_candidate_keys",
+    type: "smoothstep",
+  },
+  {
+    id: "keys-to-relationships",
+    source: "discover_candidate_keys",
+    target: "infer_relationships",
+    type: "smoothstep",
+  },
+  {
+    id: "relationships-to-optionality",
+    source: "infer_relationships",
+    target: "analyze_optionality",
+    type: "smoothstep",
+  },
+  {
+    id: "optionality-to-package",
+    source: "analyze_optionality",
     target: "package_workflow",
     type: "smoothstep",
   },
@@ -338,7 +480,7 @@ const navigationItems: NavigationItem[] = [
   { id: "scope", label: "Projects & Scope", icon: Boxes, anchor: "projects-scope" },
   { id: "runs", label: "Workflow Runs", icon: Workflow, anchor: "workflow-runs" },
   { id: "source", label: "Source Explorer", icon: Table2, anchor: "source-explorer" },
-  { id: "relationships", label: "Relationships", icon: GitBranch, phase: "Phase 4" },
+  { id: "relationships", label: "Keys & Relationships", icon: GitBranch, anchor: "keys-relationships" },
   { id: "models", label: "Dimensional Models", icon: Layers3, phase: "Phase 5" },
   { id: "sql", label: "SQL & Exports", icon: FileCode2, phase: "Phase 7" },
   { id: "settings", label: "Settings", icon: Settings, phase: "Later" },
@@ -365,6 +507,16 @@ export default function Home() {
     useState<Record<string, TableClassification>>({});
   const [discoveredMetadata, setDiscoveredMetadata] =
     useState<Record<string, DiscoveredTableMetadata>>({});
+  const [candidateKeyTables, setCandidateKeyTables] =
+    useState<Record<string, CandidateKeyTable>>({});
+  const [relationshipGraph, setRelationshipGraph] =
+    useState<RelationshipGraph | null>(null);
+  const [relationshipCompleteness, setRelationshipCompleteness] =
+    useState<Record<string, RelationshipCompleteness>>({});
+  const [relationshipSummary, setRelationshipSummary] =
+    useState<RelationshipCompletenessSummary | null>(null);
+  const [relationshipModule, setRelationshipModule] = useState("all");
+  const [relationshipPriority, setRelationshipPriority] = useState("all");
   const [sourceSearch, setSourceSearch] = useState("");
   const [sourceModule, setSourceModule] = useState("all");
   const [sourcePriority, setSourcePriority] = useState("all");
@@ -442,9 +594,14 @@ export default function Home() {
     let active = true;
     const controller = new AbortController();
     const sourceArtifacts = artifacts.filter((artifact) =>
-      ["metadata_catalog.json", "table_profiles.json", "table_classification.json"].includes(
-        artifact.name,
-      ),
+      [
+        "metadata_catalog.json",
+        "table_profiles.json",
+        "table_classification.json",
+        "candidate_keys.json",
+        "relationship_graph.json",
+        "relationship_completeness.json",
+      ].includes(artifact.name),
     );
     if (!runId || sourceArtifacts.length === 0) {
       return () => {
@@ -479,11 +636,29 @@ export default function Home() {
             setTableProfiles(
               Object.fromEntries(content.tables.map((table) => [table.name, table])),
             );
-          } else {
+          } else if (artifact.name === "table_classification.json") {
             const content = artifact.content as { tables: TableClassification[] };
             setTableClassifications(
               Object.fromEntries(
                 content.tables.map((table) => [table.name, table]),
+              ),
+            );
+          } else if (artifact.name === "candidate_keys.json") {
+            const content = artifact.content as { tables: CandidateKeyTable[] };
+            setCandidateKeyTables(
+              Object.fromEntries(content.tables.map((table) => [table.name, table])),
+            );
+          } else if (artifact.name === "relationship_graph.json") {
+            setRelationshipGraph(artifact.content as RelationshipGraph);
+          } else {
+            const content = artifact.content as RelationshipCompletenessArtifact;
+            setRelationshipSummary(content.summary);
+            setRelationshipCompleteness(
+              Object.fromEntries(
+                content.relationships.map((relationship) => [
+                  relationship.relationship_id,
+                  relationship,
+                ]),
               ),
             );
           }
@@ -602,6 +777,16 @@ export default function Home() {
     () => [...new Set((catalog?.tables ?? []).map((table) => table.module))].sort(),
     [catalog?.tables],
   );
+  const relationshipModules = useMemo(
+    () =>
+      [
+        ...new Set([
+          ...sourceModules,
+          ...Object.values(candidateKeyTables).map((table) => table.module),
+        ]),
+      ].sort(),
+    [candidateKeyTables, sourceModules],
+  );
   const selectedSourceCatalog = selectedSourceTable
     ? catalog?.tables.find((table) => table.name === selectedSourceTable)
     : undefined;
@@ -612,6 +797,70 @@ export default function Home() {
     ? selectedSourceMetadata.description ??
       "Ice semantic enrichment was excluded from this run."
     : selectedSourceCatalog?.description;
+  const filteredCandidateKeyTables = useMemo(
+    () =>
+      Object.values(candidateKeyTables).filter(
+        (table) =>
+          (relationshipModule === "all" || table.module === relationshipModule) &&
+          (relationshipPriority === "all" ||
+            String(table.priority) === relationshipPriority),
+      ),
+    [candidateKeyTables, relationshipModule, relationshipPriority],
+  );
+  const filteredRelationships = useMemo(
+    () =>
+      (relationshipGraph?.relationships ?? []).filter(
+        (relationship) =>
+          (relationshipModule === "all" ||
+            relationship.parent_module === relationshipModule ||
+            relationship.child_module === relationshipModule) &&
+          (relationshipPriority === "all" ||
+            String(relationship.parent_priority) === relationshipPriority ||
+            String(relationship.child_priority) === relationshipPriority),
+      ),
+    [relationshipGraph, relationshipModule, relationshipPriority],
+  );
+  const relationshipFlowNodes = useMemo(() => {
+    const tableNames = [
+      ...new Set(
+        filteredRelationships.flatMap((relationship) => [
+          relationship.parent_table,
+          relationship.child_table,
+        ]),
+      ),
+    ].sort();
+    return tableNames.map((name, index) => ({
+      id: name,
+      position: {
+        x: (index % 3) * 230,
+        y: Math.floor(index / 3) * 105,
+      },
+      data: { label: `Erp.${name}` },
+      style: {
+        background: "#101827",
+        border: "1px solid rgba(148, 163, 184, 0.35)",
+        borderRadius: 10,
+        color: "#e2e8f0",
+        fontSize: 11,
+        padding: 10,
+      },
+    }));
+  }, [filteredRelationships]);
+  const relationshipFlowEdges = useMemo(
+    () =>
+      filteredRelationships.map((relationship) => ({
+        id: relationship.id,
+        source: relationship.parent_table,
+        target: relationship.child_table,
+        type: "smoothstep" as const,
+        label: `${relationship.cardinality} · ${relationship.referential_match_percent}%`,
+        labelStyle: { fill: "#94a3b8", fontSize: 9 },
+        labelBgStyle: { fill: "#0b1220", fillOpacity: 0.9 },
+        markerEnd: { type: MarkerType.ArrowClosed, color: "#60a5fa" },
+        style: { stroke: "#60a5fa", strokeWidth: 1.5 },
+      })),
+    [filteredRelationships],
+  );
 
   const inspectorNodeId =
     inspectorSelection?.kind === "node"
@@ -690,6 +939,10 @@ export default function Home() {
     setTableProfiles({});
     setTableClassifications({});
     setDiscoveredMetadata({});
+    setCandidateKeyTables({});
+    setRelationshipGraph(null);
+    setRelationshipCompleteness({});
+    setRelationshipSummary(null);
     setSelectedSourceTable(null);
     setSelectedBranch(null);
     setInspectorSelection(null);
@@ -835,6 +1088,10 @@ export default function Home() {
     setTableProfiles({});
     setTableClassifications({});
     setDiscoveredMetadata({});
+    setCandidateKeyTables({});
+    setRelationshipGraph(null);
+    setRelationshipCompleteness({});
+    setRelationshipSummary(null);
     setSelectedSourceTable(null);
     setSelectedBranch(null);
     setError(null);
@@ -1486,6 +1743,242 @@ export default function Home() {
                 </aside>
               )}
             </div>
+            <section
+              id="keys-relationships"
+              className="scroll-mt-24 rounded-2xl border border-white/10 bg-[#101827] p-5 sm:p-6"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                    Phase 4 · deterministic DuckDB analysis
+                  </p>
+                  <h2 className="mt-2 text-lg font-semibold">Keys &amp; relationships</h2>
+                  <p className="mt-1 max-w-2xl text-[10px] leading-5 text-slate-500">
+                    Candidate keys are tested with grouped SQL and null counts. Relationship
+                    edges are shown only after value overlap is verified against the sample.
+                  </p>
+                </div>
+                <span className="rounded-md border border-white/10 px-2 py-1 text-[11px] text-slate-500">
+                  {candidateKeyTables && Object.keys(candidateKeyTables).length
+                    ? `${Object.keys(candidateKeyTables).length} tables analyzed`
+                    : "Run-backed analysis"}
+                </span>
+              </div>
+
+              <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                <label>
+                  <span className="sr-only">Filter relationships by module</span>
+                  <select
+                    aria-label="Filter relationships by module"
+                    value={relationshipModule}
+                    onChange={(event) => setRelationshipModule(event.target.value)}
+                    className="w-full rounded-lg border border-white/10 bg-[#0b1220] px-3 py-2 text-xs text-slate-300"
+                  >
+                    <option value="all">All modules</option>
+                    {relationshipModules.map((module) => (
+                      <option key={module} value={module}>{module}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span className="sr-only">Filter relationships by priority</span>
+                  <select
+                    aria-label="Filter relationships by priority"
+                    value={relationshipPriority}
+                    onChange={(event) => setRelationshipPriority(event.target.value)}
+                    className="w-full rounded-lg border border-white/10 bg-[#0b1220] px-3 py-2 text-xs text-slate-300"
+                  >
+                    <option value="all">All priorities</option>
+                    <option value="1">Priority 1</option>
+                    <option value="2">Priority 2</option>
+                    <option value="3">Priority 3</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
+                  <p className="text-[10px] text-slate-500">Verified relationships</p>
+                  <p className="mt-1 text-lg font-semibold text-slate-100">
+                    {relationshipGraph?.summary.confirmed_relationships ?? "—"}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
+                  <p className="text-[10px] text-slate-500">PODetail rows without PORel</p>
+                  <p className="mt-1 text-lg font-semibold text-amber-200">
+                    {relationshipSummary?.missing_porrel_parent_rows ?? "—"}
+                  </p>
+                  <p className="mt-1 text-[9px] text-slate-600">
+                    {relationshipSummary?.missing_porrel_status ?? "not analyzed"}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
+                  <p className="text-[10px] text-slate-500">Orphan RcvDtl → PODetail</p>
+                  <p className="mt-1 text-lg font-semibold text-rose-200">
+                    {relationshipSummary?.orphan_records_by_child_table.RcvDtl ?? "—"}
+                  </p>
+                  <p className="mt-1 text-[9px] text-slate-600">
+                    {relationshipSummary?.orphan_analysis_status_by_child_table.RcvDtl ?? "not analyzed"}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
+                  <p className="text-[10px] text-slate-500">Orphan APInvDtl → PODetail</p>
+                  <p className="mt-1 text-lg font-semibold text-rose-200">
+                    {relationshipSummary?.orphan_records_by_child_table.APInvDtl ?? "—"}
+                  </p>
+                  <p className="mt-1 text-[9px] text-slate-600">
+                    {relationshipSummary?.orphan_analysis_status_by_child_table.APInvDtl ?? "not analyzed"}
+                  </p>
+                </div>
+              </div>
+
+              {!runId ? (
+                <p className="mt-4 rounded-lg border border-dashed border-white/10 px-3 py-5 text-center text-xs text-slate-500">
+                  Start a discovery run to generate candidate-key and relationship evidence.
+                </p>
+              ) : (
+                <>
+                  <div className="mt-5">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-slate-200">Candidate keys</h3>
+                      <p className="text-[10px] text-slate-500">
+                        Declared constraints, observed unique values, and minimal business keys remain distinct.
+                      </p>
+                    </div>
+                    <div className="space-y-2">
+                      {filteredCandidateKeyTables.map((table) => (
+                        <details
+                          key={table.name}
+                          className="rounded-lg border border-white/[0.06] bg-[#0b1220] px-3 py-2.5"
+                        >
+                          <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-xs text-slate-300">
+                            <span className="font-mono">Erp.{table.name}</span>
+                            <span className="rounded bg-white/5 px-1.5 py-1 text-[9px] text-slate-500">
+                              P{table.priority} · {table.module}
+                            </span>
+                            <span className="ml-auto text-[10px] text-slate-500">
+                              {table.business_keys.length} minimal business key{table.business_keys.length === 1 ? "" : "s"}
+                            </span>
+                          </summary>
+                          <div className="mt-3 space-y-3 border-t border-white/[0.06] pt-3">
+                            <div>
+                              <p className="mb-1 text-[10px] font-medium text-slate-400">Minimal SQL-verified business keys</p>
+                              {table.business_keys.length ? (
+                                <div className="space-y-1">
+                                  {table.business_keys.map((key) => (
+                                    <div key={key.columns.join("+")} className="rounded bg-emerald-400/[0.04] px-2 py-1.5 text-[10px]">
+                                      <span className="font-mono text-emerald-200">{key.columns.join(" + ")}</span>
+                                      <span className="ml-2 text-slate-500">{key.row_count.toLocaleString()} rows · {key.duplicate_count} duplicates · {key.null_count} nulls</span>
+                                      <p className="mt-1 leading-4 text-slate-500">{key.rationale}</p>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <p className="text-[10px] text-slate-500">No minimal business key was verified within the configured search bounds.</p>
+                              )}
+                            </div>
+                            <p className="text-[10px] text-slate-500">
+                              Declared database keys: {[
+                                ...table.declared_database_keys.primary_keys.map((key) => `PK ${key.columns.join(" + ")}`),
+                                ...table.declared_database_keys.unique_constraints.map((key) => `UNIQUE ${key.columns.join(" + ")}`),
+                              ].join(" · ") || "none"}
+                              {" · "}Observed unique columns: {table.observed_unique_columns.map((column) => `${column.column}${column.is_system_column ? " (system)" : ""}`).join(", ") || "none"}
+                            </p>
+                            <details>
+                              <summary className="cursor-pointer text-[10px] text-blue-200">
+                                SQL evidence · {table.sql_evidence.length} bounded candidates tested
+                              </summary>
+                              <div className="mt-2 max-h-72 space-y-2 overflow-auto">
+                                {table.sql_evidence
+                                  .filter((item) => item.outcome !== "rejected_duplicates" || item.columns.length === 1)
+                                  .map((item, index) => (
+                                    <details key={`${item.outcome}-${item.columns.join("+")}-${index}`} className="rounded border border-white/[0.06] p-2">
+                                      <summary className="cursor-pointer text-[9px] text-slate-400">
+                                        {item.columns.join(" + ")} · {item.outcome.replaceAll("_", " ")} · {item.duplicate_count} duplicate rows · {item.null_count} null rows
+                                        {item.minimal_subset ? ` · minimal subset: ${item.minimal_subset.join(" + ")}` : ""}
+                                      </summary>
+                                      <p className="mt-2 text-[9px] leading-4 text-slate-500">{item.rationale}</p>
+                                      <pre className="mt-2 overflow-auto whitespace-pre-wrap break-all rounded bg-black/20 p-2 text-[9px] leading-4 text-slate-400">{item.uniqueness_sql}{"\n"}{item.null_sql}</pre>
+                                    </details>
+                                  ))}
+                              </div>
+                            </details>
+                          </div>
+                        </details>
+                      ))}
+                      {filteredCandidateKeyTables.length === 0 && (
+                        <p className="rounded-lg border border-dashed border-white/10 px-3 py-5 text-center text-xs text-slate-500">
+                          Candidate-key evidence is loading or no tables match these filters.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="mt-6">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-slate-200">Verified relationship graph</h3>
+                      <span className="text-[10px] text-slate-500">
+                        {filteredRelationships.length} verified edges · unmatched name candidates are excluded
+                      </span>
+                    </div>
+                    {filteredRelationships.length ? (
+                      <div className="h-[420px] overflow-hidden rounded-lg border border-white/[0.06] bg-[#0b1220]">
+                        <ReactFlow
+                          nodes={relationshipFlowNodes}
+                          edges={relationshipFlowEdges}
+                          fitView
+                          minZoom={0.25}
+                          maxZoom={1.5}
+                          nodesDraggable={false}
+                          nodesConnectable={false}
+                          elementsSelectable
+                        >
+                          <Background color="#1e293b" gap={20} />
+                          <Controls />
+                          <MiniMap
+                            pannable
+                            zoomable
+                            nodeColor={() => "#1e3a8a"}
+                            maskColor="rgb(9 14 26 / 70%)"
+                          />
+                        </ReactFlow>
+                      </div>
+                    ) : (
+                      <p className="rounded-lg border border-dashed border-white/10 px-3 py-5 text-center text-xs text-slate-500">
+                        Relationship graph is loading or no verified edge matches these filters.
+                      </p>
+                    )}
+                    <div className="mt-3 space-y-2">
+                      {filteredRelationships.map((relationship) => {
+                        const completeness = relationshipCompleteness[relationship.id];
+                        return (
+                          <details key={relationship.id} className="rounded-lg border border-white/[0.06] bg-[#0b1220] px-3 py-2.5">
+                            <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-[10px] text-slate-300">
+                              <span className="font-mono">{relationship.parent_table} → {relationship.child_table}</span>
+                              <span className="rounded bg-blue-400/[0.08] px-1.5 py-1 text-blue-200">{relationship.cardinality} · {relationship.referential_match_percent}% match</span>
+                              <span className="ml-auto text-slate-500">{completeness?.optionality ?? "loading"} · {relationship.confidence} confidence</span>
+                            </summary>
+                            <div className="mt-2 grid gap-2 border-t border-white/[0.06] pt-2 text-[9px] text-slate-500 sm:grid-cols-2 xl:grid-cols-4">
+                              <span>Join columns: <span className="font-mono text-slate-300">{relationship.columns.join(" + ")}</span></span>
+                              <span>Matching child rows: {relationship.evidence.matching_child_rows.toLocaleString()}</span>
+                              <span>Parent rows without child: {relationship.evidence.parent_without_children.toLocaleString()}</span>
+                              <span>Orphan child rows: {relationship.evidence.orphan_child_rows.toLocaleString()}</span>
+                              <span>Incomplete references: {relationship.evidence.incomplete_reference_rows.toLocaleString()}</span>
+                              <span>Duplicate child rows per parent: {relationship.evidence.duplicate_child_rows.toLocaleString()}</span>
+                              {completeness && <span className="sm:col-span-2 xl:col-span-4">{completeness.safe_strategy}</span>}
+                            </div>
+                            <details className="mt-2">
+                              <summary className="cursor-pointer text-[9px] text-blue-200">SQL overlap and cardinality evidence</summary>
+                              <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-black/20 p-2 text-[9px] leading-4 text-slate-400">{relationship.evidence.sql}</pre>
+                            </details>
+                          </details>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
+            </section>
           </section>
 
           <aside id="workflow-runs" ref={workflowRef} className="scroll-mt-24 space-y-6">
@@ -1740,7 +2233,7 @@ export default function Home() {
                     {inspectorNode?.data.status.replaceAll("_", " ") ?? "No node state"}
                   </p>
                   <p className="mt-2 text-[10px] leading-5 text-slate-500">
-                    This phase validates the selected scope and reads DuckDB catalog metadata. Table profiling SQL, key evidence, and model validation are added in later phases.
+                    This workflow performs deterministic DuckDB profiling, grouped candidate-key checks, relationship overlap/cardinality analysis, and completeness reporting. Dimensional modeling and join fan-out validation are handled in later phases.
                   </p>
                 </div>
                 {inspectorOutput && (
