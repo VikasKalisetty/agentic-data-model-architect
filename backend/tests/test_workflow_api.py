@@ -61,6 +61,8 @@ def test_seed_scope_workflow_and_sse_artifacts(
         assert node_statuses["workflow_start"] == "completed"
         assert node_statuses["validate_scope"] == "completed"
         assert node_statuses["route_metadata"] == "completed"
+        assert node_statuses["profile_tables"] == "completed"
+        assert node_statuses["classify_tables"] == "completed"
         assert node_statuses["package_workflow"] == "completed"
         assert node_statuses["workflow_end"] == "completed"
         selected_node = (
@@ -106,6 +108,8 @@ def test_seed_scope_workflow_and_sse_artifacts(
         assert artifact_names == {
             "scope_validation.json",
             "metadata_catalog.json",
+            "table_profiles.json",
+            "table_classification.json",
             "workflow_manifest.json",
         }
         metadata_artifact = next(
@@ -124,3 +128,82 @@ def test_seed_scope_workflow_and_sse_artifacts(
             ("column_descriptions" in table) is use_ice_metadata
             for table in content["tables"]
         )
+        profiles_artifact = next(
+            artifact
+            for artifact in artifacts
+            if artifact["name"] == "table_profiles.json"
+        )
+        profiles = client.get(f"/api/artifacts/{profiles_artifact['id']}").json()[
+            "content"
+        ]
+        assert len(profiles["tables"]) == 16
+        assert all(table["columns"] for table in profiles["tables"])
+        classifications_artifact = next(
+            artifact
+            for artifact in artifacts
+            if artifact["name"] == "table_classification.json"
+        )
+        classifications = client.get(
+            f"/api/artifacts/{classifications_artifact['id']}"
+        ).json()["content"]
+        assert len(classifications["tables"]) == 16
+        assert classifications["counts"]["active_relevant"] == 16
+
+
+def test_full_scope_run_keeps_empty_tables_relevant(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(
+        settings,
+        "duckdb_sample_path",
+        tmp_path / "epicor_sample.duckdb",
+    )
+    with TestClient(app) as client:
+        assert client.post("/api/sample-erp/reseed").status_code == 200
+        project = client.post(
+            "/api/projects",
+            json={
+                "name": "Phase 3 full scope",
+                "scope": {"preset": "full", "use_ice_metadata": True},
+            },
+        )
+        assert project.status_code == 201
+        started = client.post(f"/api/projects/{project.json()['id']}/runs")
+        assert started.status_code == 202
+        run_id = started.json()["run_id"]
+
+        deadline = time.monotonic() + 20
+        run = client.get(f"/api/runs/{run_id}").json()
+        while (
+            run["status"] not in {"completed", "failed"} and time.monotonic() < deadline
+        ):
+            time.sleep(0.05)
+            run = client.get(f"/api/runs/{run_id}").json()
+        assert run["status"] == "completed", run.get("error")
+
+        artifacts = client.get(f"/api/runs/{run_id}/artifacts").json()
+        profiles_artifact = next(
+            artifact
+            for artifact in artifacts
+            if artifact["name"] == "table_profiles.json"
+        )
+        profiles = client.get(f"/api/artifacts/{profiles_artifact['id']}").json()[
+            "content"
+        ]
+        profile_by_name = {table["name"]: table for table in profiles["tables"]}
+        assert len(profile_by_name) == 47
+        assert profile_by_name["SerialNo"]["row_count"] == 0
+        assert profile_by_name["WhseGroup"]["row_count"] == 0
+
+        classification_artifact = next(
+            artifact
+            for artifact in artifacts
+            if artifact["name"] == "table_classification.json"
+        )
+        classifications = client.get(
+            f"/api/artifacts/{classification_artifact['id']}"
+        ).json()["content"]
+        classification_by_name = {
+            table["name"]: table["classification"]
+            for table in classifications["tables"]
+        }
+        assert classification_by_name["SerialNo"] == "empty_but_relevant"
+        assert classification_by_name["WhseGroup"] == "empty_but_relevant"

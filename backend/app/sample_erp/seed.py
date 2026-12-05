@@ -1002,40 +1002,109 @@ def read_table_metadata(
         }
         for table_name in table_names:
             table = TABLE_BY_NAME[table_name]
-            columns = [
-                {"name": column.name, "data_type": column.data_type}
-                for column in columns_for(table_name)
-            ]
-            row_count = connection.execute(
-                f"SELECT COUNT(*) FROM Erp.{quote_identifier(table_name)}"
-            ).fetchone()[0]
-            entry: dict[str, Any] = {
-                "schema": "Erp",
-                "name": table.name,
-                "module": table.module,
-                "priority": table.priority,
-                "grain_hint": table.grain,
-                "columns": columns,
-                "row_count": row_count,
-            }
+            columns = connection.execute(
+                """
+                SELECT column_name, data_type, is_nullable
+                FROM information_schema.columns
+                WHERE table_schema = 'Erp' AND table_name = ?
+                ORDER BY ordinal_position
+                """,
+                [table_name],
+            ).fetchall()
+            if not columns:
+                raise ValueError(f"ERP table {table_name} is missing from DuckDB")
+            module = table.module
+            priority = table.priority
+            description = table.description
+            grain_hint = table.grain
             if include_ice_metadata:
-                entry["description"] = connection.execute(
+                ice_table = connection.execute(
                     """
-                    SELECT TableDescription FROM Ice.TableAttribute
+                    SELECT Module, Priority, TableDescription, ExpectedGrainHint
+                    FROM Ice.TableAttribute
                     WHERE SchemaName = 'Erp' AND TableName = ?
                     """,
                     [table_name],
-                ).fetchone()[0]
+                ).fetchone()
+                if ice_table is None:
+                    raise ValueError(
+                        f"Ice metadata is missing for ERP table {table_name}"
+                    )
+                module, priority, description, grain_hint = ice_table
+            row_count = connection.execute(
+                f"SELECT COUNT(*) FROM Erp.{quote_identifier(table_name)}"
+            ).fetchone()[0]
+            constraint_rows = connection.execute(
+                """
+                SELECT constraint_type, constraint_name, constraint_column_names,
+                       referenced_table, referenced_column_names
+                FROM duckdb_constraints()
+                WHERE schema_name = 'Erp' AND table_name = ?
+                  AND constraint_type IN ('PRIMARY KEY', 'FOREIGN KEY', 'UNIQUE')
+                ORDER BY constraint_type, constraint_name
+                """,
+                [table_name],
+            ).fetchall()
+            declared_constraints = {
+                "primary_keys": [],
+                "foreign_keys": [],
+                "unique_constraints": [],
+            }
+            for (
+                constraint_type,
+                constraint_name,
+                constraint_columns,
+                referenced_table,
+                referenced_columns,
+            ) in constraint_rows:
+                constraint = {
+                    "name": constraint_name,
+                    "columns": constraint_columns or [],
+                }
+                if constraint_type == "PRIMARY KEY":
+                    declared_constraints["primary_keys"].append(constraint)
+                elif constraint_type == "FOREIGN KEY":
+                    declared_constraints["foreign_keys"].append(
+                        {
+                            **constraint,
+                            "referenced_table": referenced_table,
+                            "referenced_columns": referenced_columns or [],
+                        }
+                    )
+                else:
+                    declared_constraints["unique_constraints"].append(constraint)
+            entry: dict[str, Any] = {
+                "schema": "Erp",
+                "name": table.name,
+                "module": module,
+                "priority": priority,
+                "grain_hint": grain_hint,
+                "columns": [
+                    {
+                        "name": column_name,
+                        "data_type": data_type,
+                        "is_nullable": is_nullable == "YES",
+                    }
+                    for column_name, data_type, is_nullable in columns
+                ],
+                "row_count": row_count,
+                "declared_constraints": declared_constraints,
+            }
+            if include_ice_metadata:
+                entry["description"] = description
                 entry["column_descriptions"] = [
                     {
                         "column": column_name,
+                        "data_type": data_type,
                         "description": description,
+                        "nullable_hint": nullable_hint,
                         "declared_key_hint": declared_key,
                         "system_column": system_column,
                     }
-                    for column_name, description, declared_key, system_column in connection.execute(
+                    for column_name, data_type, description, nullable_hint, declared_key, system_column in connection.execute(
                         """
-                        SELECT ColumnName, ColumnDescription,
+                        SELECT ColumnName, DataType, ColumnDescription,
+                               IsNullableHint,
                                IsDeclaredKeyHint, IsSystemColumn
                         FROM Ice.ColumnAttribute
                         WHERE SchemaName = 'Erp' AND TableName = ?

@@ -15,9 +15,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.config import settings
 from app.db.models import Artifact, Project, WorkflowEvent, WorkflowRun
 from app.db.session import SessionLocal
+from app.sample_erp.profiling import classify_tables, profile_tables
 from app.sample_erp.seed import read_table_metadata
 from app.schemas.api import ProjectScope, table_names_for_scope
 
+WORKFLOW_VERSION = "1.1.0"
 WORKFLOW_NODES = (
     {"id": "workflow_start", "label": "Start", "type": "event"},
     {"id": "validate_scope", "label": "Validate Sample Scope", "type": "task"},
@@ -28,6 +30,8 @@ WORKFLOW_NODES = (
         "type": "agent",
     },
     {"id": "discover_without_ice", "label": "Discover catalog only", "type": "agent"},
+    {"id": "profile_tables", "label": "Profile selected tables", "type": "agent"},
+    {"id": "classify_tables", "label": "Classify table relevance", "type": "agent"},
     {"id": "package_workflow", "label": "Package Scope Artifacts", "type": "task"},
     {"id": "workflow_end", "label": "Complete", "type": "event"},
 )
@@ -55,13 +59,23 @@ WORKFLOW_EDGES = (
         "label": "Enrichment off",
     },
     {
-        "id": "ice-catalog-to-package",
+        "id": "ice-catalog-to-profile",
         "source": "discover_with_ice",
-        "target": "package_workflow",
+        "target": "profile_tables",
     },
     {
-        "id": "plain-catalog-to-package",
+        "id": "plain-catalog-to-profile",
         "source": "discover_without_ice",
+        "target": "profile_tables",
+    },
+    {
+        "id": "profile-to-classification",
+        "source": "profile_tables",
+        "target": "classify_tables",
+    },
+    {
+        "id": "classification-to-package",
+        "source": "classify_tables",
         "target": "package_workflow",
     },
     {
@@ -80,6 +94,9 @@ class DemoState(TypedDict, total=False):
     catalog_artifact_id: str
     manifest_artifact_id: str
     metadata_path: str
+    metadata_catalog: dict[str, Any]
+    table_profiles: dict[str, Any]
+    table_classification: dict[str, Any]
 
 
 def _emit_event(run_id: str, event_type: str, payload: dict[str, Any]) -> None:
@@ -211,7 +228,46 @@ def _discover_catalog(
     }
     return output, {
         "catalog_table_count": len(catalog["tables"]),
+        "metadata_catalog": catalog,
     }
+
+
+def _profile_selected_tables(
+    state: DemoState,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    profiles = profile_tables(settings.duckdb_sample_path, state["table_names"])
+    return (
+        {
+            "name": "table_profiles.json",
+            "summary": (
+                f"Profiled {len(profiles['tables'])} selected ERP tables "
+                "using exact DuckDB aggregates."
+            ),
+            "content": profiles,
+        },
+        {"table_profiles": profiles},
+    )
+
+
+def _classify_selected_tables(
+    state: DemoState,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    metadata_catalog = state.get("metadata_catalog")
+    profiles = state.get("table_profiles")
+    if metadata_catalog is None or profiles is None:
+        raise ValueError("Classification requires metadata and profiling artifacts")
+    classifications = classify_tables(metadata_catalog, profiles)
+    return (
+        {
+            "name": "table_classification.json",
+            "summary": (
+                f"Classified {len(classifications['tables'])} selected ERP tables; "
+                "empty and uncertain tables are retained."
+            ),
+            "content": classifications,
+        },
+        {"table_classification": classifications},
+    )
 
 
 def _mark_workflow_event(state: DemoState, node_id: str) -> dict[str, Any]:
@@ -258,7 +314,7 @@ def _route_metadata(state: DemoState) -> dict[str, Any]:
 def _package_workflow(state: DemoState) -> tuple[dict[str, Any], dict[str, Any]]:
     manifest = {
         "workflow_id": "epicor_sample_discovery",
-        "workflow_version": "1.0.0",
+        "workflow_version": WORKFLOW_VERSION,
         "run_id": state["run_id"],
         "project_id": state["project_id"],
         "nodes": list(WORKFLOW_NODES),
@@ -266,6 +322,8 @@ def _package_workflow(state: DemoState) -> tuple[dict[str, Any], dict[str, Any]]
         "artifacts_available": [
             "scope_validation.json",
             "metadata_catalog.json",
+            "table_profiles.json",
+            "table_classification.json",
             "workflow_manifest.json",
         ],
         "execution_mode": "local_duckdb_sample",
@@ -307,6 +365,22 @@ def create_demo_graph(checkpointer: AsyncSqliteSaver):
         ),
     )
     graph.add_node(
+        "profile_tables",
+        lambda state: _node(
+            state,
+            "profile_tables",
+            _profile_selected_tables,
+        ),
+    )
+    graph.add_node(
+        "classify_tables",
+        lambda state: _node(
+            state,
+            "classify_tables",
+            _classify_selected_tables,
+        ),
+    )
+    graph.add_node(
         "package_workflow",
         lambda state: _node(state, "package_workflow", _package_workflow),
     )
@@ -325,8 +399,10 @@ def create_demo_graph(checkpointer: AsyncSqliteSaver):
             "without_ice": "discover_without_ice",
         },
     )
-    graph.add_edge("discover_with_ice", "package_workflow")
-    graph.add_edge("discover_without_ice", "package_workflow")
+    graph.add_edge("discover_with_ice", "profile_tables")
+    graph.add_edge("discover_without_ice", "profile_tables")
+    graph.add_edge("profile_tables", "classify_tables")
+    graph.add_edge("classify_tables", "package_workflow")
     graph.add_edge("package_workflow", "workflow_end")
     graph.add_edge("workflow_end", END)
     return graph.compile(checkpointer=checkpointer)

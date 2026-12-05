@@ -30,7 +30,9 @@ Generated T-SQL is never executed against a live SQL Server instance in the demo
 
 ## Status
 
-Phases 0-2 provide the local application foundation, a dashboard and workflow workspace, deterministic Epicor sample data, persisted projects/runs/artifacts, and a real SSE-driven LangGraph workflow. The workspace includes a scope configurator, recent-run restoration, a conditional Ice-metadata discovery path, and node/edge inspectors with artifact downloads. Profiling, key/relationship analysis, dimensional modeling, and HITL approval are later-phase work.
+Phases 0, 1, and 2 are complete. Phase 2's DuckDB seed, persistence, APIs, and SSE workflow were implemented before the Phase 1 workspace, then Phase 1 was integrated against those contracts. That ordering caused no persistence or API incompatibility: the UI consumes the persisted project, run, workflow, event, and artifact endpoints. Integration added the recent-runs endpoint and aligned the backend graph, frontend canvas, and tests around the conditional Ice-metadata branch.
+
+The current workspace includes the dashboard, scope configurator, recent-run restoration, node/edge inspectors, artifact downloads, and a searchable Source Explorer. Phase 3 performs read-only DuckDB metadata discovery and exact column/table profiling, persists `metadata_catalog.json`, `table_profiles.json`, and `table_classification.json`, and retains zero-row tables as `empty_but_relevant`. Phase 4 (candidate keys, relationships, and optionality) is next; dimensional modeling, join validation, HITL approval/resume, and T-SQL generation remain future work.
 
 ## Local development
 
@@ -60,14 +62,16 @@ npm run dev
 Open `http://localhost:3000`. The frontend reports the FastAPI health state from `NEXT_PUBLIC_API_BASE_URL`, defaulting to `http://127.0.0.1:8000`.
 You may also run both services with `./scripts/dev.sh`. To regenerate the deterministic sample data, use the UI's **Reseed sample data** action or rerun the seed command.
 
-## Phase 2 API surface
+## Current API surface
 
 - `GET /api/sample-erp/catalog` and `POST /api/sample-erp/reseed`
 - `POST /api/projects`, `GET /api/projects`, and `PUT /api/projects/{id}/scope`
 - `POST /api/projects/{id}/runs`, `GET /api/runs/{id}`, and `GET /api/runs/{id}/events` (SSE)
 - `GET /api/runs?limit=5` for recent dashboard runs
-``- `GET /api/runs/{id}/workflow` and `GET /api/runs/{id}/artifacts`
+- `GET /api/runs/{id}/workflow` and `GET /api/runs/{id}/artifacts`
 - `GET /api/artifacts/{id}` and `GET /api/artifacts/{id}/download`
+
+Completed runs persist scope validation, metadata catalog, table profile, classification, and workflow manifest artifacts. The Source Explorer reads these versioned run artifacts to show observed nulls, distinct counts, min/max, sample values, duplicate patterns, and classifications.
 
 Run backend checks:
 

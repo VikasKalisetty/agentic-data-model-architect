@@ -241,7 +241,7 @@ Show:
 - Table description from `Ice.TableAttribute` and column descriptions from `Ice.ColumnAttribute`.
 - Column data types, row counts, null counts/percentages, distinct counts, min/max, and sample values.
 - Declared constraints vs. observed uniqueness.
-- Table classification: `active`, `empty_but_relevant`, `irrelevant`, `uncertain`.
+- Table classification: `active_relevant`, `empty_but_relevant`, `possibly_irrelevant`, `uncertain`.
 - Search, filtering by Module/Priority/Classification, and sorting.
 - Individual table detail drawer.
 
@@ -761,6 +761,8 @@ agentic-data-model-architect/
 
 Work in phases, keep the app runnable after each phase, and test each phase before moving on.
 
+**Sequencing note:** The default remains Phase 0 through Phase 8 in order. If an explicitly requested phase is implemented out of order, verify its prerequisites and integration contracts, test the boundary with already-completed phases, and then continue in the documented order. In this repository, Phase 2 (sample data, persistence, API, and SSE workflow) was completed before Phase 1 (workspace UI); Phase 1 was subsequently integrated against those APIs. No persistence migration was required. Phases 1-3 are now complete; Phase 4 is next.
+
 ## Phase 0 — Project foundation
 - Inspect existing repository before changing files.
 - Create monorepo structure (`frontend/`, `backend/`, `scripts/`, `docs/`).
@@ -800,6 +802,8 @@ Acceptance:
 Acceptance:
 - All selected `Erp` tables show real profiled metrics and `Ice.*` descriptions.
 - `Erp.SerialNo` and `Erp.WhseGroup` appear as `empty_but_relevant` rather than being dropped.
+
+Implementation: Completed. The workflow persists `metadata_catalog.json`, `table_profiles.json`, and `table_classification.json`; profiling uses read-only DuckDB queries, and the Source Explorer surfaces run-backed metrics and filters.
 
 ## Phase 4 — Candidate keys, relationships & optionality
 - Implement bounded Candidate Key Discovery with minimality elimination and `SysRowID` filtering.

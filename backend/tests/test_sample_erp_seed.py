@@ -1,6 +1,7 @@
 import duckdb
 
-from app.sample_erp.seed import seed_sample_database
+from app.sample_erp.profiling import classify_tables, profile_tables
+from app.sample_erp.seed import read_table_metadata, seed_sample_database
 from app.schemas.api import ProjectScope, table_names_for_scope
 
 
@@ -177,3 +178,58 @@ def test_seed_is_deterministic(tmp_path) -> None:
     finally:
         connection_a.close()
         connection_b.close()
+
+
+def test_profiles_are_exact_bounded_and_preserve_empty_tables(tmp_path) -> None:
+    database_path = tmp_path / "profile_sample.duckdb"
+    seed_sample_database(database_path)
+    selected_tables = ["POHeader", "SerialNo", "WhseGroup"]
+
+    metadata = read_table_metadata(database_path, selected_tables, True)
+    profiles = profile_tables(database_path, selected_tables)
+    classifications = classify_tables(metadata, profiles)
+    profile_by_name = {table["name"]: table for table in profiles["tables"]}
+    classification_by_name = {
+        table["name"]: table for table in classifications["tables"]
+    }
+
+    po_header = profile_by_name["POHeader"]
+    assert po_header["row_count"] > 0
+    assert po_header["duplicate_row_count"] == 0
+    company = next(
+        column for column in po_header["columns"] if column["name"] == "Company"
+    )
+    assert company["null_count"] == 0
+    assert company["null_percent"] == 0
+    assert company["distinct_count"] == 2
+    assert company["observed_unique"] is False
+    assert len(company["sample_values"]) <= profiles["sample_value_limit"]
+
+    for table_name in ("SerialNo", "WhseGroup"):
+        profile = profile_by_name[table_name]
+        assert profile["row_count"] == 0
+        assert profile["duplicate_row_count"] == 0
+        assert all(
+            column["null_count"] == 0
+            and column["distinct_count"] == 0
+            and column["min_value"] is None
+            and column["max_value"] is None
+            and column["sample_values"] == []
+            for column in profile["columns"]
+        )
+        assert (
+            classification_by_name[table_name]["classification"] == "empty_but_relevant"
+        )
+
+    assert classification_by_name["POHeader"]["classification"] == "active_relevant"
+    po_header_metadata = next(
+        table for table in metadata["tables"] if table["name"] == "POHeader"
+    )
+    assert po_header_metadata["declared_constraints"] == {
+        "primary_keys": [],
+        "foreign_keys": [],
+        "unique_constraints": [],
+    }
+    assert all(
+        "description" in column for column in po_header_metadata["column_descriptions"]
+    )

@@ -56,6 +56,63 @@ type Catalog = {
   tables: TableInfo[];
 };
 
+type ColumnProfile = {
+  name: string;
+  data_type: string;
+  is_nullable: boolean;
+  is_system_column: boolean;
+  row_count: number;
+  null_count: number;
+  null_percent: number;
+  non_null_count: number;
+  distinct_count: number;
+  duplicate_count: number;
+  observed_unique: boolean;
+  min_value: string | number | boolean | null;
+  max_value: string | number | boolean | null;
+  sample_values: Array<string | number | boolean>;
+};
+type TableProfile = {
+  schema: string;
+  name: string;
+  row_count: number;
+  duplicate_row_count: number;
+  columns: ColumnProfile[];
+};
+type TableClassification = {
+  schema: string;
+  name: string;
+  module: string;
+  priority: number;
+  row_count: number | null;
+  classification:
+    | "active_relevant"
+    | "empty_but_relevant"
+    | "possibly_irrelevant"
+    | "uncertain";
+  rationale: string;
+};
+type DiscoveredTableMetadata = {
+  description?: string;
+  grain_hint: string;
+  column_descriptions?: Array<{
+    column: string;
+    description: string;
+    declared_key_hint: boolean;
+    system_column: boolean;
+  }>;
+  declared_constraints?: {
+    primary_keys: Array<{ name: string; columns: string[] }>;
+    foreign_keys: Array<{
+      name: string;
+      columns: string[];
+      referenced_table: string;
+      referenced_columns: string[];
+    }>;
+    unique_constraints: Array<{ name: string; columns: string[] }>;
+  };
+};
+
 type ScopePreset = "p1_core" | "p1_p2" | "full" | "custom";
 type RunStatus = "queued" | "running" | "completed" | "failed";
 type WorkflowNodeData = { label: string; status: string };
@@ -139,15 +196,27 @@ const initialNodes: WorkflowFlowNode[] = [
     data: { label: "Discover catalog only", status: "not_started" },
   },
   {
+    id: "profile_tables",
+    type: "agent",
+    position: { x: 160, y: 435 },
+    data: { label: "Profile selected tables", status: "not_started" },
+  },
+  {
+    id: "classify_tables",
+    type: "agent",
+    position: { x: 160, y: 545 },
+    data: { label: "Classify table relevance", status: "not_started" },
+  },
+  {
     id: "package_workflow",
     type: "task",
-    position: { x: 160, y: 435 },
+    position: { x: 160, y: 655 },
     data: { label: "Package scope artifacts", status: "not_started" },
   },
   {
     id: "workflow_end",
     type: "event",
-    position: { x: 180, y: 545 },
+    position: { x: 180, y: 765 },
     data: { label: "Complete", status: "not_started" },
   },
 ];
@@ -180,14 +249,26 @@ const initialEdges: Edge[] = [
     type: "smoothstep",
   },
   {
-    id: "ice-catalog-to-package",
+    id: "ice-catalog-to-profile",
     source: "discover_with_ice",
-    target: "package_workflow",
+    target: "profile_tables",
     type: "smoothstep",
   },
   {
-    id: "plain-catalog-to-package",
+    id: "plain-catalog-to-profile",
     source: "discover_without_ice",
+    target: "profile_tables",
+    type: "smoothstep",
+  },
+  {
+    id: "profile-to-classification",
+    source: "profile_tables",
+    target: "classify_tables",
+    type: "smoothstep",
+  },
+  {
+    id: "classification-to-package",
+    source: "classify_tables",
     target: "package_workflow",
     type: "smoothstep",
   },
@@ -256,7 +337,7 @@ const navigationItems: NavigationItem[] = [
   { id: "overview", label: "Overview", icon: HomeIcon, anchor: "overview" },
   { id: "scope", label: "Projects & Scope", icon: Boxes, anchor: "projects-scope" },
   { id: "runs", label: "Workflow Runs", icon: Workflow, anchor: "workflow-runs" },
-  { id: "source", label: "Source Explorer", icon: Table2, anchor: "source-explorer", phase: "Phase 3" },
+  { id: "source", label: "Source Explorer", icon: Table2, anchor: "source-explorer" },
   { id: "relationships", label: "Relationships", icon: GitBranch, phase: "Phase 4" },
   { id: "models", label: "Dimensional Models", icon: Layers3, phase: "Phase 5" },
   { id: "sql", label: "SQL & Exports", icon: FileCode2, phase: "Phase 7" },
@@ -279,6 +360,16 @@ export default function Home() {
   const [runStatus, setRunStatus] = useState<RunStatus | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [recentRuns, setRecentRuns] = useState<RunSummary[]>([]);
+  const [tableProfiles, setTableProfiles] = useState<Record<string, TableProfile>>({});
+  const [tableClassifications, setTableClassifications] =
+    useState<Record<string, TableClassification>>({});
+  const [discoveredMetadata, setDiscoveredMetadata] =
+    useState<Record<string, DiscoveredTableMetadata>>({});
+  const [sourceSearch, setSourceSearch] = useState("");
+  const [sourceModule, setSourceModule] = useState("all");
+  const [sourcePriority, setSourcePriority] = useState("all");
+  const [sourceClassification, setSourceClassification] = useState("all");
+  const [selectedSourceTable, setSelectedSourceTable] = useState<string | null>(null);
   const [selectedBranch, setSelectedBranch] = useState<string | null>(null);
   const [nodes, setNodes] = useState<WorkflowFlowNode[]>(
     initialNodes.map((node) => ({ ...node, data: { ...node.data } })),
@@ -346,6 +437,66 @@ export default function Home() {
       sourceRef.current?.close();
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    const sourceArtifacts = artifacts.filter((artifact) =>
+      ["metadata_catalog.json", "table_profiles.json", "table_classification.json"].includes(
+        artifact.name,
+      ),
+    );
+    if (!runId || sourceArtifacts.length === 0) {
+      return () => {
+        active = false;
+        controller.abort();
+      };
+    }
+
+    const readArtifact = async (artifact: ArtifactSummary) => {
+      const response = await fetch(`${API_BASE_URL}/api/artifacts/${artifact.id}`, {
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        throw new Error(`Could not load ${artifact.name} (${response.status})`);
+      }
+      return {
+        name: artifact.name,
+        content: (await response.json() as ArtifactDetail).content,
+      };
+    };
+    void Promise.all(sourceArtifacts.map(readArtifact))
+      .then((loaded) => {
+        if (!active) return;
+        for (const artifact of loaded) {
+          if (artifact.name === "metadata_catalog.json") {
+            const content = artifact.content as { tables: Array<TableInfo & DiscoveredTableMetadata> };
+            setDiscoveredMetadata(
+              Object.fromEntries(content.tables.map((table) => [table.name, table])),
+            );
+          } else if (artifact.name === "table_profiles.json") {
+            const content = artifact.content as { tables: TableProfile[] };
+            setTableProfiles(
+              Object.fromEntries(content.tables.map((table) => [table.name, table])),
+            );
+          } else {
+            const content = artifact.content as { tables: TableClassification[] };
+            setTableClassifications(
+              Object.fromEntries(
+                content.tables.map((table) => [table.name, table]),
+              ),
+            );
+          }
+        }
+      })
+      .catch((reason: Error) => {
+        if (active && reason.name !== "AbortError") setError(reason.message);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [artifacts, runId]);
 
   const selectedTableCount = useMemo(() => {
     if (preset === "p1_core") return catalog?.tables.filter((table) => table.priority === 1).length ?? 16;
@@ -422,6 +573,46 @@ export default function Home() {
     return tables.reduce((count, table) => count + (table.row_count ?? 0), 0);
   }, [catalog, preset, selectedTables]);
 
+  const filteredSourceTables = useMemo(() => {
+    const query = sourceSearch.trim().toLowerCase();
+    return (catalog?.tables ?? []).filter((table) => {
+      const classification = tableClassifications[table.name]?.classification ?? "pending";
+      return (
+        (!query || `${table.schema}.${table.name} ${table.description} ${table.module}`.toLowerCase().includes(query)) &&
+        (sourceModule === "all" || table.module === sourceModule) &&
+        (sourcePriority === "all" || String(table.priority) === sourcePriority) &&
+        (sourceClassification === "all" || classification === sourceClassification)
+      );
+    });
+  }, [
+    catalog?.tables,
+    sourceClassification,
+    sourceModule,
+    sourcePriority,
+    sourceSearch,
+    tableClassifications,
+  ]);
+  const selectedSourceProfile = selectedSourceTable
+    ? tableProfiles[selectedSourceTable]
+    : undefined;
+  const selectedSourceMetadata = selectedSourceTable
+    ? discoveredMetadata[selectedSourceTable]
+    : undefined;
+  const sourceModules = useMemo(
+    () => [...new Set((catalog?.tables ?? []).map((table) => table.module))].sort(),
+    [catalog?.tables],
+  );
+  const selectedSourceCatalog = selectedSourceTable
+    ? catalog?.tables.find((table) => table.name === selectedSourceTable)
+    : undefined;
+  const selectedSourceClassification = selectedSourceTable
+    ? tableClassifications[selectedSourceTable]?.classification
+    : undefined;
+  const selectedSourceDescription = selectedSourceMetadata
+    ? selectedSourceMetadata.description ??
+      "Ice semantic enrichment was excluded from this run."
+    : selectedSourceCatalog?.description;
+
   const inspectorNodeId =
     inspectorSelection?.kind === "node"
       ? inspectorSelection.id
@@ -496,6 +687,10 @@ export default function Home() {
     setActivity([]);
     setArtifacts([]);
     setArtifactRefs({});
+    setTableProfiles({});
+    setTableClassifications({});
+    setDiscoveredMetadata({});
+    setSelectedSourceTable(null);
     setSelectedBranch(null);
     setInspectorSelection(null);
     setNodes(initialNodes.map((node) => ({ ...node, data: { ...node.data } })));
@@ -637,6 +832,10 @@ export default function Home() {
     setActivity([]);
     setArtifacts([]);
     setArtifactRefs({});
+    setTableProfiles({});
+    setTableClassifications({});
+    setDiscoveredMetadata({});
+    setSelectedSourceTable(null);
     setSelectedBranch(null);
     setError(null);
     setNodes(initialNodes.map((node) => ({ ...node, data: { ...node.data } })));
@@ -712,6 +911,7 @@ export default function Home() {
   }
 
   function selectWorkflowNode(node: WorkflowFlowNode) {
+    setSelectedSourceTable(null);
     setInspectorTab("Input");
     setInspectorError(null);
     setInspectorLoading(true);
@@ -725,6 +925,7 @@ export default function Home() {
   }
 
   function selectWorkflowEdge(edge: Edge) {
+    setSelectedSourceTable(null);
     setInspectorTab("Input");
     setInspectorError(null);
     setInspectorLoading(true);
@@ -1039,18 +1240,74 @@ export default function Home() {
             </div>
 
             <div id="source-explorer" className="scroll-mt-24 rounded-2xl border border-white/10 bg-[#101827] p-5 sm:p-6">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-                    Embedded source catalog
+                    DuckDB source explorer
                   </p>
                   <h2 className="mt-2 text-lg font-semibold">
-                    Erp tables <span className="text-slate-500">· {catalog?.tables.length ?? 47}</span>
+                    Tables and profiles{" "}
+                    <span className="text-slate-500">
+                      · {filteredSourceTables.length} of {catalog?.tables.length ?? 47}
+                    </span>
                   </h2>
+                  <p className="mt-1 text-[10px] text-slate-500">
+                    Profiles are exact DuckDB results persisted by the selected workflow run.
+                  </p>
                 </div>
                 <span className="rounded-md border border-white/10 px-2 py-1 text-[11px] text-slate-500">
-                  Ice.TableAttribute · Ice.ColumnAttribute
+                  {runId ? `Run ${runId.slice(0, 8)} · ${runStatus ?? "loading"}` : "No discovery run"}
                 </span>
+              </div>
+              <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                <label className="relative block sm:col-span-2 xl:col-span-1">
+                  <span className="sr-only">Search source tables</span>
+                  <Search size={14} className="absolute left-3 top-2.5 text-slate-500" />
+                  <input
+                    value={sourceSearch}
+                    onChange={(event) => setSourceSearch(event.target.value)}
+                    placeholder="Search tables or modules"
+                    className="w-full rounded-lg border border-white/10 bg-[#0b1220] py-2 pl-9 pr-3 text-xs text-slate-200 outline-none focus:border-blue-400/50"
+                  />
+                </label>
+                <label>
+                  <span className="sr-only">Filter by module</span>
+                  <select
+                    value={sourceModule}
+                    onChange={(event) => setSourceModule(event.target.value)}
+                    className="w-full rounded-lg border border-white/10 bg-[#0b1220] px-3 py-2 text-xs text-slate-300"
+                  >
+                    <option value="all">All modules</option>
+                    {sourceModules.map((module) => <option key={module} value={module}>{module}</option>)}
+                  </select>
+                </label>
+                <label>
+                  <span className="sr-only">Filter by priority</span>
+                  <select
+                    value={sourcePriority}
+                    onChange={(event) => setSourcePriority(event.target.value)}
+                    className="w-full rounded-lg border border-white/10 bg-[#0b1220] px-3 py-2 text-xs text-slate-300"
+                  >
+                    <option value="all">All priorities</option>
+                    <option value="1">Priority 1</option>
+                    <option value="2">Priority 2</option>
+                    <option value="3">Priority 3</option>
+                  </select>
+                </label>
+                <label>
+                  <span className="sr-only">Filter by classification</span>
+                  <select
+                    value={sourceClassification}
+                    onChange={(event) => setSourceClassification(event.target.value)}
+                    className="w-full rounded-lg border border-white/10 bg-[#0b1220] px-3 py-2 text-xs text-slate-300"
+                  >
+                    <option value="all">All classifications</option>
+                    <option value="active_relevant">Active relevant</option>
+                    <option value="empty_but_relevant">Empty but relevant</option>
+                    <option value="possibly_irrelevant">Possibly irrelevant</option>
+                    <option value="uncertain">Uncertain</option>
+                  </select>
+                </label>
               </div>
               <div className="mt-4 max-h-[360px] overflow-auto">
                 <table className="w-full border-collapse text-left text-xs">
@@ -1059,30 +1316,175 @@ export default function Home() {
                       <th className="py-2 font-medium">Table</th>
                       <th className="py-2 font-medium">Module</th>
                       <th className="py-2 font-medium">Priority</th>
+                      <th className="py-2 font-medium">Classification</th>
                       <th className="py-2 text-right font-medium">Rows</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {catalog?.tables.map((table) => (
-                      <tr key={table.name} className="border-b border-white/[0.05] text-slate-300">
-                        <td className="py-2.5 font-mono">Erp.{table.name}</td>
-                        <td className="py-2.5 text-slate-500">{table.module}</td>
-                        <td className="py-2.5">
-                          <span className="rounded bg-white/5 px-1.5 py-1 text-[10px] text-slate-400">
-                            P{table.priority}
-                          </span>
-                        </td>
-                        <td className="py-2.5 text-right tabular-nums text-slate-400">
-                          {table.row_count?.toLocaleString() ?? "—"}
+                    {filteredSourceTables.map((table) => {
+                      const classification =
+                        tableClassifications[table.name]?.classification;
+                      const color =
+                        classification === "active_relevant"
+                          ? "text-emerald-300"
+                          : classification === "empty_but_relevant"
+                            ? "text-amber-300"
+                            : classification
+                              ? "text-slate-300"
+                              : "text-slate-600";
+                      return (
+                        <tr
+                          key={table.name}
+                          className={`border-b border-white/[0.05] text-slate-300 ${selectedSourceTable === table.name ? "bg-blue-400/[0.06]" : ""}`}
+                        >
+                          <td className="py-2.5 font-mono">
+                            <button
+                              type="button"
+                              aria-label={`Inspect Erp.${table.name}`}
+                              onClick={() =>
+                                {
+                                  setInspectorSelection(null);
+                                  setSelectedSourceTable((current) =>
+                                    current === table.name ? null : table.name,
+                                  );
+                                }
+                              }
+                              className="text-left hover:text-blue-200"
+                            >
+                              Erp.{table.name}
+                            </button>
+                          </td>
+                          <td className="py-2.5 text-slate-500">{table.module}</td>
+                          <td className="py-2.5">
+                            <span className="rounded bg-white/5 px-1.5 py-1 text-[10px] text-slate-400">
+                              P{table.priority}
+                            </span>
+                          </td>
+                          <td className={`py-2.5 text-[10px] ${color}`}>
+                            {classification?.replaceAll("_", " ") ?? "Not profiled"}
+                          </td>
+                          <td className="py-2.5 text-right tabular-nums text-slate-400">
+                            {(tableProfiles[table.name]?.row_count ?? table.row_count)?.toLocaleString() ?? "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {filteredSourceTables.length === 0 && (
+                      <tr>
+                        <td className="py-5 text-center text-slate-500" colSpan={5}>
+                          {catalog ? "No tables match these filters." : loading ? "Loading source catalog…" : "No catalog available."}
                         </td>
                       </tr>
-                    ))}
-                    {!catalog && !loading && (
-                      <tr><td className="py-5 text-slate-500" colSpan={4}>No catalog available.</td></tr>
                     )}
                   </tbody>
                 </table>
               </div>
+              {selectedSourceTable && selectedSourceCatalog && (
+                <aside aria-label={`Details for Erp.${selectedSourceTable}`} className="fixed bottom-4 right-4 top-4 z-40 flex w-[min(680px,calc(100vw-2rem))] flex-col overflow-y-auto rounded-2xl border border-white/10 bg-[#0d1523] p-5 shadow-2xl shadow-black/60">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-mono text-sm font-semibold text-slate-100">
+                        Erp.{selectedSourceTable}
+                      </h3>
+                      <p className="mt-1 text-xs text-slate-400">
+                        {selectedSourceDescription}
+                      </p>
+                      <p className="mt-1 text-[10px] text-slate-600">
+                        Grain: {selectedSourceMetadata?.grain_hint ?? selectedSourceCatalog.grain}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSourceTable(null)}
+                      aria-label="Close table details"
+                      className="rounded-md border border-white/10 px-2 py-1 text-[10px] text-slate-400 hover:bg-white/5"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  {selectedSourceMetadata?.declared_constraints && (
+                    <div className="mt-3 flex flex-wrap gap-2 text-[10px]">
+                      {[
+                        ...selectedSourceMetadata.declared_constraints.primary_keys.map((item) => `PK ${item.columns.join(" + ")}`),
+                        ...selectedSourceMetadata.declared_constraints.unique_constraints.map((item) => `UNIQUE ${item.columns.join(" + ")}`),
+                        ...selectedSourceMetadata.declared_constraints.foreign_keys.map((item) => `FK ${item.columns.join(" + ")} → ${item.referenced_table}`),
+                      ].map((constraint) => (
+                        <span key={constraint} className="rounded border border-white/10 px-2 py-1 text-slate-400">{constraint}</span>
+                      ))}
+                      {Object.values(selectedSourceMetadata.declared_constraints).every((items) => items.length === 0) && (
+                        <span className="text-slate-600">No declared PK, FK, or UNIQUE constraints in DuckDB.</span>
+                      )}
+                    </div>
+                  )}
+                  {!selectedSourceProfile ? (
+                    <p className="mt-4 rounded-lg border border-dashed border-white/10 p-3 text-xs text-slate-500">
+                      {runId ? "This table is outside the current run's scope or its profile is still being generated." : "Start a discovery run to generate persisted DuckDB profiles for the selected scope."}
+                    </p>
+                  ) : (
+                    <>
+                      <div className="mt-3 flex flex-wrap gap-3 text-[10px] text-slate-500">
+                        <span>{selectedSourceProfile.row_count.toLocaleString()} rows</span>
+                        <span>{selectedSourceProfile.columns.length} columns</span>
+                        <span>{selectedSourceProfile.duplicate_row_count.toLocaleString()} duplicate rows</span>
+                        <span className={
+                          selectedSourceClassification === "active_relevant"
+                            ? "text-emerald-300"
+                            : selectedSourceClassification === "empty_but_relevant"
+                              ? "text-amber-300"
+                              : "text-slate-300"
+                        }>
+                          {selectedSourceClassification?.replaceAll("_", " ") ?? "Classification pending"}
+                        </span>
+                      </div>
+                      <div className="mt-3 max-h-[360px] overflow-auto rounded-lg border border-white/[0.06]">
+                        <table className="w-full border-collapse text-left text-[10px]">
+                          <thead className="sticky top-0 bg-[#101827] text-slate-500">
+                            <tr className="border-b border-white/10">
+                              <th className="px-2 py-2">Column</th>
+                              <th className="px-2 py-2">Type</th>
+                              <th className="px-2 py-2 text-right">Nulls</th>
+                              <th className="px-2 py-2 text-right">Distinct</th>
+                              <th className="px-2 py-2 text-right">Duplicates</th>
+                              <th className="px-2 py-2">Min / max</th>
+                              <th className="px-2 py-2">Sample values</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {selectedSourceProfile.columns.map((column) => {
+                              const description = selectedSourceMetadata?.column_descriptions?.find(
+                                (item) => item.column === column.name,
+                              );
+                              return (
+                                <tr key={column.name} className="border-b border-white/[0.04] align-top text-slate-300">
+                                  <td className="px-2 py-2">
+                                    <span className="font-mono">{column.name}</span>
+                                    {description?.system_column && <span className="ml-1 text-[9px] text-slate-600">system</span>}
+                                    {column.observed_unique && <span className="ml-1 text-[9px] text-emerald-400">observed unique</span>}
+                                    {description?.declared_key_hint && <span className="ml-1 text-[9px] text-blue-300">Ice key hint</span>}
+                                    {description?.description && <span className="mt-1 block max-w-48 text-[9px] leading-4 text-slate-600">{description.description}</span>}
+                                  </td>
+                                  <td className="px-2 py-2 text-slate-500">{column.data_type}{column.is_nullable ? " · nullable" : ""}</td>
+                                  <td className="px-2 py-2 text-right tabular-nums">{column.null_count.toLocaleString()} · {column.null_percent}%</td>
+                                  <td className="px-2 py-2 text-right tabular-nums">{column.distinct_count.toLocaleString()}</td>
+                                  <td className="px-2 py-2 text-right tabular-nums">{column.duplicate_count.toLocaleString()}</td>
+                                  <td className="max-w-36 break-all px-2 py-2 text-slate-500">
+                                    {column.min_value === null ? "—" : String(column.min_value)}
+                                    {" / "}
+                                    {column.max_value === null ? "—" : String(column.max_value)}
+                                  </td>
+                                  <td className="max-w-48 break-all px-2 py-2 text-slate-500">
+                                    {column.sample_values.map(String).join(", ") || "—"}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
+                </aside>
+              )}
             </div>
           </section>
 
