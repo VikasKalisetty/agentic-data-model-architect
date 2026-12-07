@@ -64,40 +64,59 @@ You may also run both services with `./scripts/dev.sh`. To regenerate the determ
 
 ## Deployment
 
-### Backend on a persistent-disk host
+### Free deployment: Vercel frontend + Oracle Always Free backend
 
-Deploy the Python backend as a long-running ASGI service on a VM or container host that provides a persistent mounted volume. Do not deploy it as a Vercel Function: workflow tasks run asynchronously in the backend process, SSE streams remain open, and LangGraph checkpoints plus SQLite metadata must survive restarts.
+The frontend is a Next.js app and can run on [Vercel Hobby](https://vercel.com/docs/plans/hobby) for personal, non-commercial use. The backend must stay as one long-running process: it runs asynchronous workflows, serves SSE streams, and persists LangGraph checkpoints and application metadata in SQLite alongside the sample DuckDB file. Vercel Functions and free web hosts with ephemeral filesystems do not meet those persistence/runtime requirements.
 
-1. Install the backend dependencies with `uv sync --project backend --frozen`.
-2. Mount a persistent volume at `/var/lib/modelcraft` and configure:
+The repository includes a Docker Compose deployment at `deploy/oracle/`. It runs the API and Caddy reverse proxy on an Oracle VM, keeps both databases in a persistent Docker volume, and provisions HTTPS automatically with Caddy. Oracle's [Always Free compute and storage](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) depend on account eligibility and regional capacity; this is a free-tier option, not a service guarantee.
 
-   ```text
-   DUCKDB_SAMPLE_PATH=/var/lib/modelcraft/epicor_sample.duckdb
-   SQLITE_APP_STATE_PATH=/var/lib/modelcraft/app_state.db
-   WORKFLOW_TIMEOUT_SECONDS=300
-   DUCKDB_QUERY_TIMEOUT_SECONDS=30
-   MAX_NODE_RETRIES=3
-   CORS_ORIGINS=["https://your-app.vercel.app"]
-   ```
+#### 1. Create the Oracle VM and hostname
 
-3. Start one backend process with:
+1. Create an Oracle Cloud account and launch an Ubuntu VM in your home region using an **Always Free eligible** shape. Keep compute within the Always Free allowance and the boot volume within the 200 GB total free block-storage allowance. Capacity may not be available in every region.
+2. Give the VM a public IPv4 address. In the VM's VCN security list or network security group, allow inbound TCP ports **80** and **443**, and allow SSH (**22**) only from your own IP. Do not open port 8000; the API is only exposed through Caddy.
+3. Create a [free DuckDNS hostname](https://www.duckdns.org/) and point it to the VM's public IPv4 address. Caddy uses that hostname to obtain and renew a public TLS certificate. Keep ports 80 and 443 reachable for certificate validation and normal HTTPS traffic.
+4. Install Docker Engine and the Docker Compose plugin on the VM using [Docker's official Ubuntu instructions](https://docs.docker.com/engine/install/ubuntu/).
+
+#### 2. Start the backend
+
+From a clone of this repository on the VM:
+
+```bash
+cd deploy/oracle
+cp .env.example .env
+```
+
+Edit `.env`: set `API_DOMAIN` to the DuckDNS hostname. The example already allows the production frontend origin `https://agentic-data-modelling.vercel.app`. Then start the API and HTTPS proxy:
+
+```bash
+docker compose up -d --build
+docker compose ps
+docker compose logs -f caddy api
+```
+
+Caddy obtains a certificate after the hostname resolves to the VM and ports 80/443 are reachable. Check `https://<API_DOMAIN>/api/health`. Seed the DuckDB sample once:
+
+```bash
+curl --fail --show-error --request POST "https://<API_DOMAIN>/api/sample-erp/reseed"
+```
+
+SQLite state/checkpoints and `epicor_sample.duckdb` live in the `modelcraft-data` Docker volume. Keep one API container/replica because active-run cancellation is coordinated in-process. Back up this volume before replacing the VM or its boot disk.
+
+#### 3. Deploy the frontend to Vercel
+
+1. Import `VikasKalisetty/agentic-data-model-architect` from GitHub into Vercel and set **Root Directory** to `frontend`. Use the Next.js preset, `npm ci` for install, and `npm run build` for build. Keep `main` as the production branch and leave the Git integration's production deployments enabled. Vercel will then build and publish each push to `main`; pushes to other branches create preview deployments.
+2. Add `NEXT_PUBLIC_API_BASE_URL=https://<API_DOMAIN>` to the Vercel project's production environment variables. This value is embedded at build time, so redeploy after changing it.
+3. If the Vercel production origin changes, update `CORS_ORIGINS` in `deploy/oracle/.env` to a JSON array containing that exact origin, then apply it:
 
    ```bash
-   uv run --project backend uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000
+   docker compose up -d
    ```
 
-   Keep one process/replica: active task cancellation is coordinated in-process. Configure the platform proxy to pass through `text/event-stream` responses without buffering and allow long-lived connections.
-4. Configure the platform health check to `GET /api/health`. After deployment, seed the sample database once with `POST /api/sample-erp/reseed`; the service creates its SQLite tables on startup.
-5. Ensure both the DuckDB sample path and SQLite/checkpoint path are on the persistent volume and are backed up together. Do not place either database on ephemeral deployment storage.
+4. Open the Vercel site and verify the backend health badge, sample catalog, a workflow run, and its live event stream.
 
-### Frontend on Vercel
+#### Security and free-tier limits
 
-1. Import the repository into Vercel and set the project root to `frontend`. Use the Next.js preset, `npm ci` for install, and `npm run build` for build.
-2. Set `NEXT_PUBLIC_API_BASE_URL` to the public HTTPS origin of the deployed backend, for example `https://api.example.com`. This value is embedded at build time.
-3. Set the backend `CORS_ORIGINS` to a JSON array containing the exact Vercel production origin (and any preview origins you intentionally allow), then redeploy the backend if needed.
-4. Open the Vercel site and verify the backend health badge, sample catalog, a workflow run, and the live event stream.
-
-The demo API does not provide user authentication. Keep the deployment private or put an appropriate access-control layer in front of it; CORS is not authentication. Continue to use the embedded synthetic DuckDB sample only.
+This demo API has no user authentication. CORS only controls browser access from origins; it does not prevent direct API requests. Anyone who can reach the API hostname can call its write endpoints, including workflow creation and sample reseeding. Use this public deployment only with the synthetic sample data and for a personal demo; add an authentication/access-control layer before sharing it broadly. Vercel Hobby is restricted to personal, non-commercial use. A free Vercel hostname and DuckDNS hostname avoid buying a domain, but free compute availability, provider terms, and quotas can change.
 
 ## Current API surface
 

@@ -1,0 +1,47 @@
+services:
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/oracle/Dockerfile
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: production
+      DUCKDB_SAMPLE_PATH: /var/lib/modelcraft/epicor_sample.duckdb
+      SQLITE_APP_STATE_PATH: /var/lib/modelcraft/app_state.db
+      WORKFLOW_TIMEOUT_SECONDS: ${WORKFLOW_TIMEOUT_SECONDS:-300}
+      DUCKDB_QUERY_TIMEOUT_SECONDS: ${DUCKDB_QUERY_TIMEOUT_SECONDS:-30}
+      MAX_NODE_RETRIES: ${MAX_NODE_RETRIES:-3}
+      CORS_ORIGINS: '${CORS_ORIGINS}'
+    volumes:
+      - modelcraft-data:/var/lib/modelcraft
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    init: true
+    stop_grace_period: 15s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      API_DOMAIN: ${API_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  modelcraft-data:
+  caddy-data:
+  caddy-config:
