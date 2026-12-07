@@ -1148,6 +1148,10 @@ export default function Home() {
     approvalEvidence.artifactId === selectedApproval?.artifact_id
       ? approvalEvidence.report
       : null;
+  const currentApprovalHighRiskFindings =
+    currentApprovalEvidence?.findings.filter(
+      (finding) => finding.risk_level === "high",
+    ) ?? [];
 
   useEffect(() => {
     let active = true;
@@ -1719,13 +1723,14 @@ export default function Home() {
       }));
     }
     if (event.type === "HITL_REQUIRED") {
-      const approval = event.payload as unknown as ApprovalRequestSummary;
-      if (approval.id) {
-        setApprovalRequests((current) => [
-          approval,
-          ...current.filter((item) => item.id !== approval.id),
-        ]);
-        setSelectedApprovalId(approval.id);
+      const approvalId = String(event.payload.id ?? "");
+      if (approvalId) {
+        setSelectedApprovalId(approvalId);
+        if (targetRunId) {
+          void refreshRunApprovals(targetRunId).catch((reason: Error) => {
+            setApprovalMessage(reason.message);
+          });
+        }
       }
     }
     if (event.type === "approval_decision" && targetRunId) {
@@ -3321,26 +3326,102 @@ export default function Home() {
                         Validation evidence
                       </p>
                       {currentApprovalEvidence ? (
-                        <div className="mt-2 grid gap-2 sm:grid-cols-3">
-                          <div className="rounded bg-black/15 p-2">
-                            <p className="text-[9px] text-slate-600">High-risk findings</p>
-                            <p className="mt-1 text-sm font-semibold text-rose-200">
-                              {currentApprovalEvidence.summary.high_risk_findings}
-                            </p>
+                        <>
+                          <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                            <div className="rounded bg-black/15 p-2">
+                              <p className="text-[9px] text-slate-600">High-risk findings</p>
+                              <p className="mt-1 text-sm font-semibold text-rose-200">
+                                {currentApprovalEvidence.summary.high_risk_findings}
+                              </p>
+                            </div>
+                            <div className="rounded bg-black/15 p-2">
+                              <p className="text-[9px] text-slate-600">Fact pairs checked</p>
+                              <p className="mt-1 text-sm font-semibold text-slate-200">
+                                {currentApprovalEvidence.summary.cross_fact_pairs_checked}
+                              </p>
+                            </div>
+                            <div className="rounded bg-black/15 p-2">
+                              <p className="text-[9px] text-slate-600">Fan-out pairs</p>
+                              <p className="mt-1 text-sm font-semibold text-amber-200">
+                                {currentApprovalEvidence.summary.fanout_pairs}
+                              </p>
+                            </div>
                           </div>
-                          <div className="rounded bg-black/15 p-2">
-                            <p className="text-[9px] text-slate-600">Fact pairs checked</p>
-                            <p className="mt-1 text-sm font-semibold text-slate-200">
-                              {currentApprovalEvidence.summary.cross_fact_pairs_checked}
+                          <div className="mt-3 rounded-lg border border-rose-300/15 bg-rose-300/[0.03] p-3">
+                            <p className="text-[10px] font-semibold text-rose-100">
+                              Why the workflow paused
                             </p>
-                          </div>
-                          <div className="rounded bg-black/15 p-2">
-                            <p className="text-[9px] text-slate-600">Fan-out pairs</p>
-                            <p className="mt-1 text-sm font-semibold text-amber-200">
-                              {currentApprovalEvidence.summary.fanout_pairs}
+                            <p className="mt-1 text-[10px] leading-5 text-slate-400">
+                              This is a data-model safety warning, not a backend error.
+                              Diagnostic joins between raw fact tables can multiply rows
+                              and inflate measures. These checks are not proposed model
+                              joins; keep facts separate, or aggregate each fact to a
+                              shared grain before comparing them.
                             </p>
+                            <div className="mt-2 space-y-2">
+                              {currentApprovalHighRiskFindings.map((finding) => {
+                                const simulation =
+                                  currentApprovalEvidence.cross_fact_simulations.find(
+                                    (item) => item.id === finding.id,
+                                  );
+                                return (
+                                  <div
+                                    key={finding.id}
+                                    className="rounded bg-black/20 p-2"
+                                  >
+                                    <p className="text-[10px] font-medium text-slate-200">
+                                      {simulation
+                                        ? `${simulation.left_table} (${simulation.left_fact}) × ${simulation.right_table} (${simulation.right_fact})`
+                                        : `${finding.left_fact ?? "Fact"} × ${finding.right_fact ?? "fact"}`}
+                                    </p>
+                                    <p className="mt-1 text-[9px] leading-4 text-slate-400">
+                                      {finding.message}
+                                      {simulation &&
+                                        ` Joined on ${simulation.join_columns.join(" + ")}, ${simulation.input_row_count.toLocaleString()} ${simulation.left_table} rows and ${simulation.right_input_row_count.toLocaleString()} ${simulation.right_table} rows produced ${simulation.joined_row_count.toLocaleString()} joined rows (${simulation.fan_out_ratio ?? "n/a"}×).`}
+                                    </p>
+                                    {simulation?.measure_reconciliation.map(
+                                      (measure) => (
+                                        <p
+                                          key={`${finding.id}-${measure.left_measure}-${measure.right_measure}`}
+                                          className="mt-1 text-[9px] text-amber-100/80"
+                                        >
+                                          Measure totals changed:{" "}
+                                          {measure.left_measure}{" "}
+                                          {measure.left_source_total?.toLocaleString(
+                                            undefined,
+                                            { maximumFractionDigits: 4 },
+                                          ) ?? "n/a"}{" "}
+                                          →{" "}
+                                          {measure.left_joined_total?.toLocaleString(
+                                            undefined,
+                                            { maximumFractionDigits: 4 },
+                                          ) ?? "n/a"}
+                                          {" · "}
+                                          {measure.right_measure}{" "}
+                                          {measure.right_source_total?.toLocaleString(
+                                            undefined,
+                                            { maximumFractionDigits: 4 },
+                                          ) ?? "n/a"}{" "}
+                                          →{" "}
+                                          {measure.right_joined_total?.toLocaleString(
+                                            undefined,
+                                            { maximumFractionDigits: 4 },
+                                          ) ?? "n/a"}
+                                        </p>
+                                      ),
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                            <a
+                              href="#join-model-validation"
+                              className="mt-3 inline-flex text-[10px] font-medium text-blue-200 underline decoration-blue-200/30 underline-offset-2 hover:text-blue-100"
+                            >
+                              View all join validation details
+                            </a>
                           </div>
-                        </div>
+                        </>
                       ) : (
                         <p className="mt-2 text-[10px] text-slate-500">
                           {selectedApproval.artifact_id
@@ -3737,6 +3818,7 @@ export default function Home() {
                   <Controls position="bottom-left" />
                   <MiniMap
                     position="bottom-right"
+                    style={{ width: 180, height: 135 }}
                     pannable
                     zoomable
                     nodeColor={(node) => {
