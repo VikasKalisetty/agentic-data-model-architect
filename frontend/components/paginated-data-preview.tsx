@@ -30,23 +30,23 @@ export type PaginatedPreviewResponse = {
 const ROLE_LABELS: Record<string, { label: string; className: string }> = {
   surrogate_key: {
     label: "SK",
-    className: "bg-blue-400/15 text-blue-200 border-blue-400/20",
+    className: "bg-[#1f2328] text-white border-[#1f2328]",
   },
   business_key: {
     label: "BK",
-    className: "bg-emerald-400/15 text-emerald-200 border-emerald-400/20",
+    className: "bg-[#dafbe1] text-[#1a7f37] border-[#aceebb]",
   },
   dimension_key: {
     label: "FK",
-    className: "bg-cyan-400/15 text-cyan-200 border-cyan-400/20",
+    className: "bg-[#eaeef2] text-[#1f2328] border-[#d0d7de]",
   },
   measure: {
     label: "Measure",
-    className: "bg-amber-400/15 text-amber-200 border-amber-400/20",
+    className: "bg-[#fff8c5] text-[#9a6700] border-[#d4a72c]/40",
   },
   degenerate: {
     label: "Degenerate",
-    className: "bg-purple-400/15 text-purple-200 border-purple-400/20",
+    className: "bg-[#f6f8fa] text-[#59636e] border-[#d0d7de]",
   },
 };
 
@@ -146,24 +146,24 @@ export function PaginatedDataPreview({
   return (
     <div aria-label={ariaLabel} className="space-y-3">
       {data?.disclaimer && (
-        <div className="rounded-lg border border-blue-400/20 bg-blue-400/[0.05] px-3 py-2 text-[10px] leading-4 text-blue-200">
+        <div className="rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-2 text-[10px] leading-4 text-[#59636e]">
           {data.disclaimer}
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#59636e]">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="tabular-nums text-slate-300">
+          <span className="tabular-nums font-medium text-[#1f2328]">
             {totalRows === 0
               ? "0 rows"
               : `Showing ${startRow.toLocaleString()}–${endRow.toLocaleString()} of ${totalRows.toLocaleString()} rows`}
           </span>
           {data?.columns && (
-            <span className="text-slate-500">· {data.columns.length} columns</span>
+            <span className="text-[#59636e]">· {data.columns.length} columns</span>
           )}
         </div>
         <div className="flex items-center gap-2">
-          <label className="flex items-center gap-1.5 text-[10px] text-slate-400">
+          <label className="flex items-center gap-1.5 text-[10px] text-[#59636e]">
             <span>Rows/page</span>
             <select
               aria-label="Rows per page"
@@ -172,7 +172,7 @@ export function PaginatedDataPreview({
                 setPageSize(Number(event.target.value));
                 setPage(1);
               }}
-              className="rounded-md border border-white/10 bg-[#0b1220] px-2 py-1 text-[10px] text-slate-200 outline-none focus:border-blue-400/50"
+              className="rounded-md border border-[#d0d7de] bg-white px-2 py-1 text-[10px] text-[#1f2328] outline-none focus:border-[#1f2328]"
             >
               <option value={10}>10</option>
               <option value={25}>25</option>
@@ -185,7 +185,7 @@ export function PaginatedDataPreview({
             onClick={() => setReloadTick((tick) => tick + 1)}
             disabled={loading}
             aria-label="Refresh table preview"
-            className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#0b1220] px-2 py-1 text-[10px] text-slate-300 hover:bg-white/5 disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-md border border-[#d0d7de] bg-white px-2 py-1 text-[10px] font-medium text-[#1f2328] hover:bg-[#f3f4f6] disabled:opacity-50"
           >
             <RefreshCw size={11} className={loading ? "animate-spin" : ""} />
             Refresh
@@ -194,37 +194,37 @@ export function PaginatedDataPreview({
       </div>
 
       {error ? (
-        <div className="rounded-lg border border-rose-400/25 bg-rose-400/[0.06] px-3 py-3 text-xs text-rose-200">
+        <div className="rounded-lg border border-[#ff8182]/50 bg-[#ffebe9] px-3 py-3 text-xs text-[#cf222e]">
           {error}
         </div>
       ) : loading && !data ? (
-        <div className="rounded-lg border border-white/10 bg-[#0b1220] px-3 py-8 text-center text-xs text-slate-500">
+        <div className="rounded-lg border border-[#d0d7de] bg-white px-3 py-8 text-center text-xs text-[#59636e]">
           Querying DuckDB rows…
         </div>
       ) : data && data.rows.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-white/10 bg-[#0b1220] px-3 py-8 text-center text-xs text-slate-500">
+        <div className="rounded-lg border border-dashed border-[#d0d7de] bg-white px-3 py-8 text-center text-xs text-[#59636e]">
           {emptyMessage}
         </div>
       ) : data ? (
         <div
-          className={`${maxHeightClassName} overflow-auto rounded-lg border border-white/[0.08] bg-[#0b1220]`}
+          className={`${maxHeightClassName} overflow-auto rounded-lg border border-[#d0d7de] bg-white`}
         >
           <table className="w-full border-collapse text-left text-[10px]">
-            <thead className="sticky top-0 z-10 bg-[#101827] text-slate-400">
-              <tr className="border-b border-white/10">
+            <thead className="sticky top-0 z-10 bg-[#f6f8fa] text-[#59636e]">
+              <tr className="border-b border-[#d0d7de]">
                 {data.columns.map((column) => {
                   const roleMeta = column.role ? ROLE_LABELS[column.role] : undefined;
                   return (
                     <th key={column.name} className="whitespace-nowrap px-2.5 py-2 align-top font-medium">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-slate-200">{column.name}</span>
+                        <span className="font-mono text-[#1f2328]">{column.name}</span>
                         {roleMeta && (
                           <span className={`rounded border px-1 py-0.5 text-[8px] font-semibold uppercase ${roleMeta.className}`}>
                             {roleMeta.label}
                           </span>
                         )}
                       </div>
-                      <span className="mt-0.5 block text-[9px] font-normal text-slate-500">
+                      <span className="mt-0.5 block text-[9px] font-normal text-[#59636e]">
                         {column.data_type}
                       </span>
                     </th>
@@ -236,7 +236,7 @@ export function PaginatedDataPreview({
               {data.rows.map((row, rowIndex) => (
                 <tr
                   key={`${page}-${rowIndex}`}
-                  className="border-b border-white/[0.04] text-slate-300 hover:bg-white/[0.02]"
+                  className="border-b border-[#eaeef2] text-[#1f2328] hover:bg-[#f6f8fa]"
                 >
                   {data.columns.map((column) => {
                     const value = row[column.name];
@@ -244,20 +244,20 @@ export function PaginatedDataPreview({
                       <td
                         key={column.name}
                         className={`max-w-56 truncate whitespace-nowrap px-2.5 py-1.5 ${
-                          typeof value === "number" ? "tabular-nums text-slate-200" : ""
+                          typeof value === "number" ? "tabular-nums text-[#1f2328]" : ""
                         }`}
                         title={value === null || value === undefined ? "NULL" : String(value)}
                       >
                         {value === null || value === undefined ? (
-                          <span className="rounded bg-white/[0.04] px-1.5 py-0.5 font-mono text-[9px] text-slate-500">
+                          <span className="rounded border border-[#d0d7de] bg-[#f6f8fa] px-1.5 py-0.5 font-mono text-[9px] text-[#59636e]">
                             NULL
                           </span>
                         ) : typeof value === "boolean" ? (
                           <span
-                            className={`rounded px-1.5 py-0.5 font-mono text-[9px] ${
+                            className={`rounded border px-1.5 py-0.5 font-mono text-[9px] ${
                               value
-                                ? "bg-emerald-400/10 text-emerald-300"
-                                : "bg-slate-400/10 text-slate-400"
+                                ? "border-[#aceebb] bg-[#dafbe1] text-[#1a7f37]"
+                                : "border-[#d0d7de] bg-[#f6f8fa] text-[#59636e]"
                             }`}
                           >
                             {String(value)}
@@ -275,8 +275,8 @@ export function PaginatedDataPreview({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
-        <span className="tabular-nums">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#59636e]">
+        <span className="tabular-nums font-medium text-[#1f2328]">
           {totalPages > 0 ? `Page ${page} of ${totalPages.toLocaleString()}` : "Page 0 of 0"}
         </span>
         <div className="flex items-center gap-1.5">
@@ -285,7 +285,7 @@ export function PaginatedDataPreview({
             onClick={() => setPage(1)}
             disabled={loading || !data?.has_previous}
             aria-label="First page"
-            className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#0b1220] px-2 py-1 text-slate-300 hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-md border border-[#d0d7de] bg-white px-2 py-1 font-medium text-[#1f2328] hover:bg-[#f3f4f6] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <ChevronsLeft size={12} />
             First
@@ -295,7 +295,7 @@ export function PaginatedDataPreview({
             onClick={() => setPage((current) => Math.max(1, current - 1))}
             disabled={loading || !data?.has_previous}
             aria-label="Previous page"
-            className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#0b1220] px-2 py-1 text-slate-300 hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-md border border-[#d0d7de] bg-white px-2 py-1 font-medium text-[#1f2328] hover:bg-[#f3f4f6] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <ChevronLeft size={12} />
             Prev
@@ -305,7 +305,7 @@ export function PaginatedDataPreview({
             onClick={() => setPage((current) => current + 1)}
             disabled={loading || !data?.has_next}
             aria-label="Next page"
-            className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#0b1220] px-2 py-1 text-slate-300 hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-md border border-[#d0d7de] bg-white px-2 py-1 font-medium text-[#1f2328] hover:bg-[#f3f4f6] disabled:cursor-not-allowed disabled:opacity-40"
           >
             Next
             <ChevronRight size={12} />
@@ -315,7 +315,7 @@ export function PaginatedDataPreview({
             onClick={() => totalPages > 0 && setPage(totalPages)}
             disabled={loading || !data?.has_next || totalPages === 0}
             aria-label="Last page"
-            className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#0b1220] px-2 py-1 text-slate-300 hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-md border border-[#d0d7de] bg-white px-2 py-1 font-medium text-[#1f2328] hover:bg-[#f3f4f6] disabled:cursor-not-allowed disabled:opacity-40"
           >
             Last
             <ChevronsRight size={12} />

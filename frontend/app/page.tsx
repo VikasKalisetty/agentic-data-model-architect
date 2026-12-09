@@ -804,47 +804,47 @@ const initialEdges: Edge[] = [
 
 function WorkflowNode({ data, type }: NodeProps<WorkflowFlowNode>) {
   const statusStyles: Record<string, string> = {
-    completed: "border-emerald-400/40 bg-emerald-400/[0.08] text-emerald-300",
-    running: "border-blue-400/50 bg-blue-400/[0.08] text-blue-200",
-    failed: "border-red-400/40 bg-red-400/[0.08] text-red-300",
-    warning: "border-amber-400/40 bg-amber-400/[0.08] text-amber-200",
-    waiting_for_approval: "border-amber-300/60 bg-amber-300/10 text-amber-100",
-    queued: "border-blue-300/30 bg-blue-300/[0.04] text-blue-200",
-    skipped: "border-slate-500/30 bg-slate-500/[0.05] text-slate-500",
-    blocked: "border-amber-500/30 bg-amber-500/[0.04] text-amber-200",
-    cancelled: "border-slate-500/30 bg-slate-500/[0.05] text-slate-500",
-    not_started: "border-white/10 bg-[#101827] text-slate-400",
+    completed: "border-[#1a7f37]/40 bg-[#dafbe1] text-[#1a7f37]",
+    running: "border-[#1f2328] bg-[#f6f8fa] text-[#1f2328]",
+    failed: "border-[#cf222e]/40 bg-[#ffebe9] text-[#cf222e]",
+    warning: "border-[#d4a72c]/60 bg-[#fff8c5] text-[#9a6700]",
+    waiting_for_approval: "border-[#9a6700] bg-[#fff8c5] text-[#9a6700]",
+    queued: "border-[#1f2328]/40 bg-[#f6f8fa] text-[#1f2328]",
+    skipped: "border-[#d0d7de] bg-[#f6f8fa] text-[#59636e]",
+    blocked: "border-[#d4a72c]/50 bg-[#fff8c5]/60 text-[#9a6700]",
+    cancelled: "border-[#d0d7de] bg-[#f6f8fa] text-[#59636e]",
+    not_started: "border-[#d0d7de] bg-white text-[#59636e]",
   };
   const statusColor: Record<string, string> = {
-    completed: "bg-emerald-400",
-    running: "bg-blue-400",
-    failed: "bg-red-400",
-    warning: "bg-amber-400",
-    waiting_for_approval: "bg-amber-300",
-    queued: "bg-blue-300",
-    skipped: "bg-slate-500",
+    completed: "bg-[#1a7f37]",
+    running: "bg-[#1f2328]",
+    failed: "bg-[#cf222e]",
+    warning: "bg-[#bf8700]",
+    waiting_for_approval: "bg-[#bf8700]",
+    queued: "bg-[#1f2328]",
+    skipped: "bg-[#8c959f]",
     blocked: "bg-amber-500",
-    cancelled: "bg-slate-500",
-    not_started: "bg-slate-600",
+    cancelled: "bg-[#8c959f]",
+    not_started: "bg-[#656d76]",
   };
   const isGateway = type === "gateway";
   const isEvent = type === "event";
   const isApproval = type === "approval";
   return (
-    <div className={`relative flex min-h-14 items-center gap-3 border px-3 py-2.5 shadow-xl shadow-black/20 ${
+    <div className={`relative flex min-h-14 items-center gap-3 border px-3 py-2.5 shadow-sm shadow-black/5 ${
       isGateway ? "w-[190px] rotate-0 rounded-lg border-dashed" :
       isEvent ? "w-[155px] rounded-full" : "w-[220px] rounded-xl"
-    } ${isApproval ? "border-amber-400/40" : ""} ${statusStyles[data.status] ?? statusStyles.not_started}`}>
-      <Handle type="target" position={Position.Left} className="!size-2 !border-0 !bg-slate-500" />
-      {isGateway ? <GitBranch size={15} className="shrink-0 text-amber-300" /> :
-        isApproval ? <AlertTriangle size={15} className="shrink-0 text-amber-300" /> :
-          isEvent ? <span className="size-2 shrink-0 rounded-full bg-blue-300" /> :
+    } ${isApproval ? "border-[#d4a72c]/60" : ""} ${statusStyles[data.status] ?? statusStyles.not_started}`}>
+      <Handle type="target" position={Position.Left} className="!size-2 !border-0 !bg-[#8c959f]" />
+      {isGateway ? <GitBranch size={15} className="shrink-0 text-[#9a6700]" /> :
+        isApproval ? <AlertTriangle size={15} className="shrink-0 text-[#9a6700]" /> :
+          isEvent ? <span className="size-2 shrink-0 rounded-full bg-[#1f2328]" /> :
             <span className={`size-2 shrink-0 rounded-full ${statusColor[data.status] ?? statusColor.not_started}`} />}
       <div className="min-w-0">
-        <p className="text-xs font-semibold text-slate-100">{data.label}</p>
-        <p className="mt-1 text-[10px] capitalize text-slate-400">{data.status.replaceAll("_", " ")}</p>
+        <p className="text-xs font-semibold text-[#1f2328]">{data.label}</p>
+        <p className="mt-1 text-[10px] capitalize text-[#59636e]">{data.status.replaceAll("_", " ")}</p>
       </div>
-      <Handle type="source" position={Position.Right} className="!size-2 !border-0 !bg-slate-500" />
+      <Handle type="source" position={Position.Right} className="!size-2 !border-0 !bg-[#8c959f]" />
     </div>
   );
 }
@@ -1231,18 +1231,18 @@ export default function Home() {
           !isCompleted &&
           (!isConditionalBranch || selectedBranchEdge);
         const color = skippedBranch
-          ? "#334155"
+          ? "#d0d7de"
           : isCompleted || selectedBranchEdge
-            ? "#34d399"
+            ? "#1a7f37"
             : isActive
-              ? "#60a5fa"
-              : "#475569";
+              ? "#1f2328"
+              : "#8c959f";
         return {
           ...edge,
           animated: isActive && !isCompleted,
           selected: selectedEdge === edge.id,
-          labelStyle: { fill: "#94a3b8", fontSize: 10 },
-          labelBgStyle: { fill: "#0b1220", fillOpacity: 0.9 },
+          labelStyle: { fill: "#59636e", fontSize: 10 },
+          labelBgStyle: { fill: "#ffffff", fillOpacity: 0.9 },
           markerEnd: { type: MarkerType.ArrowClosed, color },
           style: {
             stroke: color,
@@ -1370,10 +1370,10 @@ export default function Home() {
       },
       data: { label: `Erp.${name}` },
       style: {
-        background: "#101827",
-        border: "1px solid rgba(148, 163, 184, 0.35)",
+        background: "#ffffff",
+        border: "1px solid #d0d7de",
         borderRadius: 10,
-        color: "#e2e8f0",
+        color: "#1f2328",
         fontSize: 11,
         padding: 10,
       },
@@ -1387,10 +1387,10 @@ export default function Home() {
         target: relationship.child_table,
         type: "smoothstep" as const,
         label: `${relationship.cardinality} · ${relationship.referential_match_percent}%`,
-        labelStyle: { fill: "#94a3b8", fontSize: 9 },
-        labelBgStyle: { fill: "#0b1220", fillOpacity: 0.9 },
-        markerEnd: { type: MarkerType.ArrowClosed, color: "#60a5fa" },
-        style: { stroke: "#60a5fa", strokeWidth: 1.5 },
+        labelStyle: { fill: "#59636e", fontSize: 9 },
+        labelBgStyle: { fill: "#ffffff", fillOpacity: 0.9 },
+        markerEnd: { type: MarkerType.ArrowClosed, color: "#1f2328" },
+        style: { stroke: "#1f2328", strokeWidth: 1.5 },
       })),
     [filteredRelationships],
   );
@@ -1407,10 +1407,10 @@ export default function Home() {
         style: {
           width: 220,
           whiteSpace: "pre-line",
-          background: "#14233b",
-          border: "1px solid rgba(96, 165, 250, 0.55)",
+          background: "#ffffff",
+          border: "1.5px solid #1f2328",
           borderRadius: 12,
-          color: "#dbeafe",
+          color: "#1f2328",
           fontSize: 10,
           padding: 10,
         },
@@ -1430,10 +1430,10 @@ export default function Home() {
         style: {
           width: 175,
           whiteSpace: "pre-line",
-          background: "#102a25",
-          border: "1px solid rgba(52, 211, 153, 0.45)",
+          background: "#f6f8fa",
+          border: "1px solid #8c959f",
           borderRadius: 12,
-          color: "#d1fae5",
+          color: "#1f2328",
           fontSize: 10,
           padding: 10,
         },
@@ -1449,10 +1449,10 @@ export default function Home() {
         target: edge.fact_name,
         type: "smoothstep",
         label: edge.role,
-        labelStyle: { fill: "#94a3b8", fontSize: 8 },
-        labelBgStyle: { fill: "#0b1220", fillOpacity: 0.9 },
-        markerEnd: { type: MarkerType.ArrowClosed, color: "#34d399" },
-        style: { stroke: "#34d399", strokeWidth: 1.5 },
+        labelStyle: { fill: "#59636e", fontSize: 8 },
+        labelBgStyle: { fill: "#ffffff", fillOpacity: 0.9 },
+        markerEnd: { type: MarkerType.ArrowClosed, color: "#59636e" },
+        style: { stroke: "#59636e", strokeWidth: 1.5 },
       })),
     [dimensionalModel],
   );
@@ -2143,19 +2143,19 @@ export default function Home() {
     runStatus === "waiting_for_approval";
 
   return (
-    <main className="min-h-screen bg-[#090e1a] text-slate-100">
+    <main className="min-h-screen bg-[#f6f8fa] text-[#1f2328]">
       <div className="mx-auto flex min-h-screen max-w-[1680px]">
-        <aside className="sticky top-0 hidden h-screen w-[238px] shrink-0 border-r border-white/10 bg-[#0c1320] px-4 py-6 lg:flex lg:flex-col">
+        <aside className="sticky top-0 hidden h-screen w-[238px] shrink-0 border-r border-[#d0d7de] bg-white px-4 py-6 lg:flex lg:flex-col">
           <div className="flex items-center gap-3 px-2">
-            <div className="flex size-9 items-center justify-center rounded-xl border border-blue-400/20 bg-blue-400/10 text-blue-300">
+            <div className="flex size-9 items-center justify-center rounded-xl border border-[#d0d7de] bg-[#f6f8fa] text-[#1f2328]">
               <Boxes size={18} />
             </div>
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-blue-300">ModelCraft</p>
-              <p className="mt-1 text-[11px] text-slate-500">Data Model Architect</p>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#1f2328]">ModelCraft</p>
+              <p className="mt-1 text-[11px] text-[#59636e]">Data Model Architect</p>
             </div>
           </div>
-          <p className="mb-2 mt-9 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-600">
+          <p className="mb-2 mt-9 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#656d76]">
             Workspace
           </p>
           <nav aria-label="Main navigation" className="space-y-1">
@@ -2172,41 +2172,41 @@ export default function Home() {
                   title={item.phase ? `Planned for ${item.phase}` : item.label}
                   className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs transition ${
                     activeNavigation === item.id
-                      ? "bg-blue-400/10 font-medium text-blue-200"
+                      ? "bg-[#f6f8fa] font-medium text-[#1f2328]"
                       : isAvailable
-                        ? "text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
-                        : "cursor-not-allowed text-slate-600"
+                        ? "text-[#59636e] hover:bg-[#f6f8fa] hover:text-[#1f2328]"
+                        : "cursor-not-allowed text-[#656d76]"
                   }`}
                 >
                   <Icon size={15} />
                   <span className="flex-1">{item.label}</span>
-                  {item.phase && <span className="text-[9px] text-slate-600">{item.phase}</span>}
+                  {item.phase && <span className="text-[9px] text-[#656d76]">{item.phase}</span>}
                 </button>
               );
             })}
           </nav>
-          <div className="mt-auto rounded-xl border border-white/10 bg-[#101827] p-3">
-            <p className="flex items-center gap-2 text-[10px] font-medium text-emerald-300">
-              <span className="size-1.5 rounded-full bg-emerald-400" />
+          <div className="mt-auto rounded-xl border border-[#d0d7de] bg-white p-3">
+            <p className="flex items-center gap-2 text-[10px] font-medium text-[#1a7f37]">
+              <span className="size-1.5 rounded-full bg-[#1a7f37]" />
               Local demo workspace
             </p>
-            <p className="mt-2 text-[10px] leading-4 text-slate-500">
+            <p className="mt-2 text-[10px] leading-4 text-[#59636e]">
               Synthetic Epicor-style data. No live ERP connection.
             </p>
           </div>
         </aside>
 
         <div className="min-w-0 flex-1 px-5 py-6 sm:px-8">
-        <header className="sticky top-0 z-20 -mx-5 flex flex-wrap items-center justify-between gap-4 border-b border-white/10 bg-[#090e1a]/95 px-5 pb-5 pt-1 backdrop-blur sm:-mx-8 sm:px-8">
+        <header className="sticky top-0 z-20 -mx-5 flex flex-wrap items-center justify-between gap-4 border-b border-[#d0d7de] bg-white/95 px-5 pb-5 pt-1 backdrop-blur sm:-mx-8 sm:px-8">
           <div className="flex items-center gap-3">
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">Workspace / Sample ERP</p>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#59636e]">Workspace / Sample ERP</p>
               <h1 className="mt-1 text-lg font-semibold sm:text-xl">Agentic Data Model Architect</h1>
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/5 px-3 py-1.5 text-xs text-emerald-300">
-              <span className="size-1.5 rounded-full bg-emerald-400" />
+            <span className="inline-flex items-center gap-2 rounded-full border border-[#aceebb] bg-[#dafbe1] px-3 py-1.5 text-xs text-[#1a7f37]">
+              <span className="size-1.5 rounded-full bg-[#1a7f37]" />
               Sample ERP Mode · Local DuckDB
             </span>
             <button
@@ -2216,7 +2216,7 @@ export default function Home() {
                 setError(null);
                 void fetchCatalog();
               }}
-              className="rounded-lg border border-white/10 p-2 text-slate-400 transition hover:bg-white/5 hover:text-white"
+              className="rounded-lg border border-[#d0d7de] p-2 text-[#59636e] transition hover:bg-[#eaeef2] hover:text-[#1f2328]"
             >
               <RefreshCw size={16} />
             </button>
@@ -2226,9 +2226,9 @@ export default function Home() {
         <section id="overview" className="scroll-mt-24 pt-7">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Overview</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#59636e]">Overview</p>
               <h2 className="mt-2 text-2xl font-semibold">Procurement data workspace</h2>
-              <p className="mt-2 text-sm text-slate-400">
+              <p className="mt-2 text-sm text-[#59636e]">
                 Inspect the sample ERP catalog and launch an observable discovery workflow.
               </p>
             </div>
@@ -2236,7 +2236,7 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => navigateTo(navigationItems[1])}
-                className="rounded-lg border border-white/10 px-3 py-2.5 text-xs font-medium text-slate-300 transition hover:bg-white/5"
+                className="rounded-lg border border-[#d0d7de] px-3 py-2.5 text-xs font-medium text-[#24292f] transition hover:bg-[#eaeef2]"
               >
                 Configure sample scope
               </button>
@@ -2244,7 +2244,7 @@ export default function Home() {
                 type="button"
                 disabled={!catalog?.seeded || busy}
                 onClick={() => void startRun()}
-                className="inline-flex items-center gap-2 rounded-lg bg-blue-500 px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-400 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#1f2328] px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-[#09090b] disabled:opacity-50"
               >
                 <Play size={14} />
                 Launch P1 Core demo
@@ -2262,44 +2262,44 @@ export default function Home() {
             ].map((metric) => {
               const Icon = metric.icon;
               return (
-                <div key={metric.label} className="rounded-xl border border-white/10 bg-[#101827] p-4">
+                <div key={metric.label} className="rounded-xl border border-[#d0d7de] bg-white p-4">
                   <div className="flex items-center justify-between">
-                    <p className="text-xs text-slate-500">{metric.label}</p>
-                    <Icon size={15} className="text-blue-300" />
+                    <p className="text-xs text-[#59636e]">{metric.label}</p>
+                    <Icon size={15} className="text-[#1f2328]" />
                   </div>
-                  <p className="mt-3 text-xl font-semibold text-slate-100">{metric.value}</p>
-                  <p className="mt-1 text-[10px] text-slate-500">{metric.detail}</p>
+                  <p className="mt-3 text-xl font-semibold text-[#1f2328]">{metric.value}</p>
+                  <p className="mt-1 text-[10px] text-[#59636e]">{metric.detail}</p>
                 </div>
               );
             })}
           </div>
 
           <div className="mt-5 grid gap-4 xl:grid-cols-[1fr_1fr]">
-            <div className="rounded-xl border border-white/10 bg-[#101827] p-4">
+            <div className="rounded-xl border border-[#d0d7de] bg-white p-4">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-semibold">Recent projects</h3>
-                  <p className="mt-1 text-[10px] text-slate-500">Persisted in the application metadata store</p>
+                  <p className="mt-1 text-[10px] text-[#59636e]">Persisted in the application metadata store</p>
                 </div>
-                <button type="button" onClick={() => navigateTo(navigationItems[1])} className="text-[10px] text-blue-300 hover:text-blue-200">Manage scope</button>
+                <button type="button" onClick={() => navigateTo(navigationItems[1])} className="text-[10px] text-[#1f2328] hover:text-[#1f2328]">Manage scope</button>
               </div>
               <div className="mt-3 space-y-2">
                 {projects.slice(0, 3).map((project) => (
-                  <div key={project.id} className="flex items-center justify-between rounded-lg bg-[#0b1220] px-3 py-2">
-                    <span className="truncate text-xs text-slate-300">{project.name}</span>
-                    <span className="ml-3 text-[10px] text-slate-600">{new Date(project.created_at).toLocaleDateString()}</span>
+                  <div key={project.id} className="flex items-center justify-between rounded-lg bg-[#f6f8fa] px-3 py-2">
+                    <span className="truncate text-xs text-[#24292f]">{project.name}</span>
+                    <span className="ml-3 text-[10px] text-[#656d76]">{new Date(project.created_at).toLocaleDateString()}</span>
                   </div>
                 ))}
-                {projects.length === 0 && <p className="py-2 text-xs text-slate-600">Projects appear here after you start a run.</p>}
+                {projects.length === 0 && <p className="py-2 text-xs text-[#656d76]">Projects appear here after you start a run.</p>}
               </div>
             </div>
-            <div className="rounded-xl border border-white/10 bg-[#101827] p-4">
+            <div className="rounded-xl border border-[#d0d7de] bg-white p-4">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-semibold">Recent workflow runs</h3>
-                  <p className="mt-1 text-[10px] text-slate-500">Current run state from persisted backend records</p>
+                  <p className="mt-1 text-[10px] text-[#59636e]">Current run state from persisted backend records</p>
                 </div>
-                <button type="button" onClick={() => navigateTo(navigationItems[2])} className="text-[10px] text-blue-300 hover:text-blue-200">View workflow</button>
+                <button type="button" onClick={() => navigateTo(navigationItems[2])} className="text-[10px] text-[#1f2328] hover:text-[#1f2328]">View workflow</button>
               </div>
               <div className="mt-3 space-y-2">
                 {recentRuns.slice(0, 3).map((run) => (
@@ -2307,18 +2307,18 @@ export default function Home() {
                     type="button"
                     key={run.id}
                     onClick={() => void loadRun(run)}
-                    className="flex w-full items-center justify-between rounded-lg bg-[#0b1220] px-3 py-2 text-left"
+                    className="flex w-full items-center justify-between rounded-lg bg-[#f6f8fa] px-3 py-2 text-left"
                   >
-                    <span className="truncate font-mono text-[10px] text-slate-400">{run.id}</span>
+                    <span className="truncate font-mono text-[10px] text-[#59636e]">{run.id}</span>
                     <span className={`ml-3 text-[10px] capitalize ${
-                      run.status === "completed" ? "text-emerald-300" :
-                      run.status === "failed" ? "text-red-300" :
-                      run.status === "waiting_for_approval" ? "text-amber-200" :
-                      run.status === "cancelled" ? "text-slate-500" : "text-blue-300"
+                      run.status === "completed" ? "text-[#1a7f37]" :
+                      run.status === "failed" ? "text-[#cf222e]" :
+                      run.status === "waiting_for_approval" ? "text-[#9a6700]" :
+                      run.status === "cancelled" ? "text-[#59636e]" : "text-[#1f2328]"
                     }`}>{run.status.replaceAll("_", " ")}</span>
                   </button>
                 ))}
-                {recentRuns.length === 0 && <p className="py-2 text-xs text-slate-600">No workflow runs yet.</p>}
+                {recentRuns.length === 0 && <p className="py-2 text-xs text-[#656d76]">No workflow runs yet.</p>}
               </div>
             </div>
           </div>
@@ -2326,21 +2326,21 @@ export default function Home() {
 
         <div id="projects-scope" className="mt-7 scroll-mt-24 grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(390px,0.85fr)]">
           <section className="space-y-6">
-            <div className="rounded-2xl border border-white/10 bg-[#101827] p-5 sm:p-6">
+            <div className="rounded-2xl border border-[#d0d7de] bg-white p-5 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#59636e]">
                     Sample ERP dataset
                   </p>
                   <h2 className="mt-2 text-xl font-semibold">Configure discovery scope</h2>
-                  <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">
+                  <p className="mt-2 max-w-2xl text-sm leading-6 text-[#59636e]">
                     Choose an Epicor-style sample scope. Profiling and workflow execution
                     run against local DuckDB; no external database connection is used.
                   </p>
                 </div>
-                <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#0b1220] px-3 py-2 text-xs">
-                  <Database size={15} className="text-blue-300" />
-                  <span className={catalog?.seeded ? "text-emerald-300" : "text-amber-300"}>
+                <div className="flex items-center gap-2 rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-2 text-xs">
+                  <Database size={15} className="text-[#1f2328]" />
+                  <span className={catalog?.seeded ? "text-[#1a7f37]" : "text-[#9a6700]"}>
                     {loading ? "Checking dataset" : catalog?.seeded ? "49 tables ready" : "Dataset not seeded"}
                   </span>
                 </div>
@@ -2353,24 +2353,24 @@ export default function Home() {
                     onClick={() => setPreset(option.value)}
                     className={`rounded-xl border p-4 text-left transition ${
                       preset === option.value
-                        ? "border-blue-400/50 bg-blue-400/[0.08]"
-                        : "border-white/10 bg-[#0c1321] hover:border-white/20"
+                        ? "border-[#1f2328] bg-[#f6f8fa]"
+                        : "border-[#d0d7de] bg-[#f6f8fa] hover:border-[#8c959f]"
                     }`}
                   >
                     <span className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-medium text-slate-100">{option.label}</span>
-                      {preset === option.value && <Check size={16} className="text-blue-300" />}
+                      <span className="text-sm font-medium text-[#1f2328]">{option.label}</span>
+                      {preset === option.value && <Check size={16} className="text-[#1f2328]" />}
                     </span>
-                    <span className="mt-1 block text-xs text-slate-500">{option.detail}</span>
+                    <span className="mt-1 block text-xs text-[#59636e]">{option.detail}</span>
                   </button>
                 ))}
               </div>
 
               {preset === "custom" && (
-                <div className="mt-4 max-h-56 overflow-auto rounded-xl border border-white/10 bg-[#0b1220] p-3">
+                <div className="mt-4 max-h-56 overflow-auto rounded-xl border border-[#d0d7de] bg-[#f6f8fa] p-3">
                   <div className="grid gap-2 sm:grid-cols-2">
                     {catalog?.tables.map((table) => (
-                      <label key={table.name} className="flex items-center gap-2 text-xs text-slate-300">
+                      <label key={table.name} className="flex items-center gap-2 text-xs text-[#24292f]">
                         <input
                           type="checkbox"
                           checked={selectedTables.includes(table.name)}
@@ -2381,10 +2381,10 @@ export default function Home() {
                                 : current.filter((name) => name !== table.name),
                             )
                           }
-                          className="accent-blue-400"
+                          className="accent-[#1f2328]"
                         />
                         Erp.{table.name}
-                        <span className="ml-auto text-slate-600">P{table.priority}</span>
+                        <span className="ml-auto text-[#656d76]">P{table.priority}</span>
                       </label>
                     ))}
                   </div>
@@ -2393,34 +2393,34 @@ export default function Home() {
 
               <div className="mt-5 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
                 <label className="block">
-                  <span className="text-xs font-medium text-slate-400">Project name</span>
+                  <span className="text-xs font-medium text-[#59636e]">Project name</span>
                   <input
                     value={projectName}
                     onChange={(event) => setProjectName(event.target.value)}
-                    className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1220] px-3 py-2.5 text-sm outline-none transition focus:border-blue-400/50"
+                    className="mt-2 w-full rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-2.5 text-sm outline-none transition focus:border-[#1f2328]"
                   />
                 </label>
-                <label className="flex items-center gap-2 pb-2 text-sm text-slate-300">
+                <label className="flex items-center gap-2 pb-2 text-sm text-[#24292f]">
                   <input
                     type="checkbox"
                     checked={useIceMetadata}
                     onChange={(event) => setUseIceMetadata(event.target.checked)}
-                    className="accent-blue-400"
+                    className="accent-[#1f2328]"
                   />
                   Enrich with Ice metadata
                 </label>
               </div>
 
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-5">
-                <p className="text-xs text-slate-500">
-                  Scope: <span className="text-slate-300">{selectedTableCount} Erp tables</span>
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#d0d7de] pt-5">
+                <p className="text-xs text-[#59636e]">
+                  Scope: <span className="text-[#24292f]">{selectedTableCount} Erp tables</span>
                   {catalog?.seeded && <> · {selectedTableRows.toLocaleString()} sample rows</>}
                 </p>
                 <div className="flex gap-2">
                   <button
                     disabled={busy}
                     onClick={() => void seedDataset()}
-                    className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2.5 text-xs font-medium text-slate-300 transition hover:bg-white/5 disabled:opacity-50"
+                    className="inline-flex items-center gap-2 rounded-lg border border-[#d0d7de] px-3 py-2.5 text-xs font-medium text-[#24292f] transition hover:bg-[#eaeef2] disabled:opacity-50"
                   >
                     <RefreshCw size={14} />
                     {catalog?.seeded ? "Reseed sample data" : "Seed sample data"}
@@ -2428,7 +2428,7 @@ export default function Home() {
                   <button
                     disabled={busy || loading || !catalog?.seeded || !projectName.trim() || selectedTableCount === 0}
                     onClick={() => void startRun()}
-                    className="inline-flex items-center gap-2 rounded-lg bg-blue-500 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-400 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex items-center gap-2 rounded-lg bg-[#1f2328] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#09090b] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Play size={14} />
                     Start discovery run
@@ -2436,42 +2436,42 @@ export default function Home() {
                 </div>
               </div>
               {error && (
-                <p role="alert" className="mt-4 flex items-center gap-2 text-xs text-red-300">
+                <p role="alert" className="mt-4 flex items-center gap-2 text-xs text-[#cf222e]">
                   <CircleAlert size={14} />
                   {error}
                 </p>
               )}
             </div>
 
-            <div id="source-explorer" className="scroll-mt-24 rounded-2xl border border-white/10 bg-[#101827] p-5 sm:p-6">
+            <div id="source-explorer" className="scroll-mt-24 rounded-2xl border border-[#d0d7de] bg-white p-5 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#59636e]">
                     DuckDB source explorer
                   </p>
                   <h2 className="mt-2 text-lg font-semibold">
                     Tables and profiles{" "}
-                    <span className="text-slate-500">
+                    <span className="text-[#59636e]">
                       · {filteredSourceTables.length} of {catalog?.tables.length ?? 47}
                     </span>
                   </h2>
-                  <p className="mt-1 text-[10px] text-slate-500">
+                  <p className="mt-1 text-[10px] text-[#59636e]">
                     Profiles are exact DuckDB results persisted by the selected workflow run.
                   </p>
                 </div>
-                <span className="rounded-md border border-white/10 px-2 py-1 text-[11px] text-slate-500">
+                <span className="rounded-md border border-[#d0d7de] px-2 py-1 text-[11px] text-[#59636e]">
                   {runId ? `Run ${runId.slice(0, 8)} · ${runStatus ?? "loading"}` : "No discovery run"}
                 </span>
               </div>
               <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
                 <label className="relative block sm:col-span-2 xl:col-span-1">
                   <span className="sr-only">Search source tables</span>
-                  <Search size={14} className="absolute left-3 top-2.5 text-slate-500" />
+                  <Search size={14} className="absolute left-3 top-2.5 text-[#59636e]" />
                   <input
                     value={sourceSearch}
                     onChange={(event) => setSourceSearch(event.target.value)}
                     placeholder="Search tables or modules"
-                    className="w-full rounded-lg border border-white/10 bg-[#0b1220] py-2 pl-9 pr-3 text-xs text-slate-200 outline-none focus:border-blue-400/50"
+                    className="w-full rounded-lg border border-[#d0d7de] bg-[#f6f8fa] py-2 pl-9 pr-3 text-xs text-[#1f2328] outline-none focus:border-[#1f2328]"
                   />
                 </label>
                 <label>
@@ -2479,7 +2479,7 @@ export default function Home() {
                   <select
                     value={sourceModule}
                     onChange={(event) => setSourceModule(event.target.value)}
-                    className="w-full rounded-lg border border-white/10 bg-[#0b1220] px-3 py-2 text-xs text-slate-300"
+                    className="w-full rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-2 text-xs text-[#24292f]"
                   >
                     <option value="all">All modules</option>
                     {sourceModules.map((module) => <option key={module} value={module}>{module}</option>)}
@@ -2490,7 +2490,7 @@ export default function Home() {
                   <select
                     value={sourcePriority}
                     onChange={(event) => setSourcePriority(event.target.value)}
-                    className="w-full rounded-lg border border-white/10 bg-[#0b1220] px-3 py-2 text-xs text-slate-300"
+                    className="w-full rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-2 text-xs text-[#24292f]"
                   >
                     <option value="all">All priorities</option>
                     <option value="1">Priority 1</option>
@@ -2503,7 +2503,7 @@ export default function Home() {
                   <select
                     value={sourceClassification}
                     onChange={(event) => setSourceClassification(event.target.value)}
-                    className="w-full rounded-lg border border-white/10 bg-[#0b1220] px-3 py-2 text-xs text-slate-300"
+                    className="w-full rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-2 text-xs text-[#24292f]"
                   >
                     <option value="all">All classifications</option>
                     <option value="active_relevant">Active relevant</option>
@@ -2515,8 +2515,8 @@ export default function Home() {
               </div>
               <div className="mt-4 max-h-[360px] overflow-auto">
                 <table className="w-full border-collapse text-left text-xs">
-                  <thead className="sticky top-0 bg-[#101827] text-slate-500">
-                    <tr className="border-b border-white/10">
+                  <thead className="sticky top-0 bg-white text-[#59636e]">
+                    <tr className="border-b border-[#d0d7de]">
                       <th className="py-2 font-medium">Table</th>
                       <th className="py-2 font-medium">Module</th>
                       <th className="py-2 font-medium">Priority</th>
@@ -2530,16 +2530,16 @@ export default function Home() {
                         tableClassifications[table.name]?.classification;
                       const color =
                         classification === "active_relevant"
-                          ? "text-emerald-300"
+                          ? "text-[#1a7f37]"
                           : classification === "empty_but_relevant"
-                            ? "text-amber-300"
+                            ? "text-[#9a6700]"
                             : classification
-                              ? "text-slate-300"
-                              : "text-slate-600";
+                              ? "text-[#24292f]"
+                              : "text-[#656d76]";
                       return (
                         <tr
                           key={table.name}
-                          className={`border-b border-white/[0.05] text-slate-300 ${selectedSourceTable === table.name ? "bg-blue-400/[0.06]" : ""}`}
+                          className={`border-b border-[#eaeef2] text-[#24292f] ${selectedSourceTable === table.name ? "bg-[#eaeef2]" : ""}`}
                         >
                           <td className="py-2.5 font-mono">
                             <button
@@ -2553,21 +2553,21 @@ export default function Home() {
                                   );
                                 }
                               }
-                              className="text-left hover:text-blue-200"
+                              className="text-left hover:text-[#1f2328]"
                             >
                               Erp.{table.name}
                             </button>
                           </td>
-                          <td className="py-2.5 text-slate-500">{table.module}</td>
+                          <td className="py-2.5 text-[#59636e]">{table.module}</td>
                           <td className="py-2.5">
-                            <span className="rounded bg-white/5 px-1.5 py-1 text-[10px] text-slate-400">
+                            <span className="rounded bg-[#eaeef2] px-1.5 py-1 text-[10px] text-[#59636e]">
                               P{table.priority}
                             </span>
                           </td>
                           <td className={`py-2.5 text-[10px] ${color}`}>
                             {classification?.replaceAll("_", " ") ?? "Not profiled"}
                           </td>
-                          <td className="py-2.5 text-right tabular-nums text-slate-400">
+                          <td className="py-2.5 text-right tabular-nums text-[#59636e]">
                             {(tableProfiles[table.name]?.row_count ?? table.row_count)?.toLocaleString() ?? "—"}
                           </td>
                         </tr>
@@ -2575,7 +2575,7 @@ export default function Home() {
                     })}
                     {filteredSourceTables.length === 0 && (
                       <tr>
-                        <td className="py-5 text-center text-slate-500" colSpan={5}>
+                        <td className="py-5 text-center text-[#59636e]" colSpan={5}>
                           {catalog ? "No tables match these filters." : loading ? "Loading source catalog…" : "No catalog available."}
                         </td>
                       </tr>
@@ -2586,7 +2586,7 @@ export default function Home() {
               {selectedSourceTable && selectedSourceCatalog && (
                 <aside
                   aria-label={`Details for Erp.${selectedSourceTable}`}
-                  className={`fixed bottom-4 right-4 top-4 z-40 flex flex-col overflow-y-auto rounded-2xl border border-white/10 bg-[#0d1523] p-5 shadow-2xl shadow-black/60 ${
+                  className={`fixed bottom-4 right-4 top-4 z-40 flex flex-col overflow-y-auto rounded-2xl border border-[#d0d7de] bg-white p-5 shadow-2xl shadow-black/15 ${
                     sourceDrawerTab === "raw"
                       ? "w-[min(860px,calc(100vw-2rem))]"
                       : "w-[min(680px,calc(100vw-2rem))]"
@@ -2594,13 +2594,13 @@ export default function Home() {
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <h3 className="font-mono text-sm font-semibold text-slate-100">
+                      <h3 className="font-mono text-sm font-semibold text-[#1f2328]">
                         Erp.{selectedSourceTable}
                       </h3>
-                      <p className="mt-1 text-xs text-slate-400">
+                      <p className="mt-1 text-xs text-[#59636e]">
                         {selectedSourceDescription}
                       </p>
-                      <p className="mt-1 text-[10px] text-slate-600">
+                      <p className="mt-1 text-[10px] text-[#656d76]">
                         Grain: {selectedSourceMetadata?.grain_hint ?? selectedSourceCatalog.grain}
                       </p>
                     </div>
@@ -2608,7 +2608,7 @@ export default function Home() {
                       type="button"
                       onClick={() => setSelectedSourceTable(null)}
                       aria-label="Close table details"
-                      className="rounded-md border border-white/10 px-2 py-1 text-[10px] text-slate-400 hover:bg-white/5"
+                      className="rounded-md border border-[#d0d7de] px-2 py-1 text-[10px] text-[#59636e] hover:bg-[#eaeef2]"
                     >
                       Close
                     </button>
@@ -2620,26 +2620,26 @@ export default function Home() {
                         ...selectedSourceMetadata.declared_constraints.unique_constraints.map((item) => `UNIQUE ${item.columns.join(" + ")}`),
                         ...selectedSourceMetadata.declared_constraints.foreign_keys.map((item) => `FK ${item.columns.join(" + ")} → ${item.referenced_table}`),
                       ].map((constraint) => (
-                        <span key={constraint} className="rounded border border-white/10 px-2 py-1 text-slate-400">{constraint}</span>
+                        <span key={constraint} className="rounded border border-[#d0d7de] px-2 py-1 text-[#59636e]">{constraint}</span>
                       ))}
                       {Object.values(selectedSourceMetadata.declared_constraints).every((items) => items.length === 0) && (
-                        <span className="text-slate-600">No declared PK, FK, or UNIQUE constraints in DuckDB.</span>
+                        <span className="text-[#656d76]">No declared PK, FK, or UNIQUE constraints in DuckDB.</span>
                       )}
                     </div>
                   )}
-                  <div className="mt-4 flex items-center gap-2 border-b border-white/10 pb-2">
+                  <div className="mt-4 flex items-center gap-2 border-b border-[#d0d7de] pb-2">
                     <button
                       type="button"
                       onClick={() => setSourceDrawerTab("raw")}
                       className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
                         sourceDrawerTab === "raw"
-                          ? "bg-blue-400/15 text-blue-200 ring-1 ring-blue-400/30"
-                          : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
+                          ? "bg-[#1f2328] text-white"
+                          : "text-[#59636e] hover:bg-[#eaeef2] hover:text-[#1f2328]"
                       }`}
                     >
                       Raw data
                       {selectedSourceCatalog.row_count !== null && (
-                        <span className="ml-1.5 text-[10px] text-slate-400">
+                        <span className={`ml-1.5 text-[10px] ${sourceDrawerTab === "raw" ? "text-white/75" : "text-[#59636e]"}`}>
                           ({selectedSourceCatalog.row_count.toLocaleString()})
                         </span>
                       )}
@@ -2649,8 +2649,8 @@ export default function Home() {
                       onClick={() => setSourceDrawerTab("profile")}
                       className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
                         sourceDrawerTab === "profile"
-                          ? "bg-blue-400/15 text-blue-200 ring-1 ring-blue-400/30"
-                          : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
+                          ? "bg-[#1f2328] text-white"
+                          : "text-[#59636e] hover:bg-[#eaeef2] hover:text-[#1f2328]"
                       }`}
                     >
                       Column profile
@@ -2668,29 +2668,29 @@ export default function Home() {
                       />
                     </div>
                   ) : !selectedSourceProfile ? (
-                    <p className="mt-4 rounded-lg border border-dashed border-white/10 p-3 text-xs text-slate-500">
+                    <p className="mt-4 rounded-lg border border-dashed border-[#d0d7de] p-3 text-xs text-[#59636e]">
                       {runId ? "This table is outside the current run's scope or its profile is still being generated." : "Start a discovery run to generate persisted DuckDB profiles for the selected scope."}
                     </p>
                   ) : (
                     <>
-                      <div className="mt-3 flex flex-wrap gap-3 text-[10px] text-slate-500">
+                      <div className="mt-3 flex flex-wrap gap-3 text-[10px] text-[#59636e]">
                         <span>{selectedSourceProfile.row_count.toLocaleString()} rows</span>
                         <span>{selectedSourceProfile.columns.length} columns</span>
                         <span>{selectedSourceProfile.duplicate_row_count.toLocaleString()} duplicate rows</span>
                         <span className={
                           selectedSourceClassification === "active_relevant"
-                            ? "text-emerald-300"
+                            ? "text-[#1a7f37]"
                             : selectedSourceClassification === "empty_but_relevant"
-                              ? "text-amber-300"
-                              : "text-slate-300"
+                              ? "text-[#9a6700]"
+                              : "text-[#24292f]"
                         }>
                           {selectedSourceClassification?.replaceAll("_", " ") ?? "Classification pending"}
                         </span>
                       </div>
-                      <div className="mt-3 max-h-[360px] overflow-auto rounded-lg border border-white/[0.06]">
+                      <div className="mt-3 max-h-[360px] overflow-auto rounded-lg border border-[#d8dee4]">
                         <table className="w-full border-collapse text-left text-[10px]">
-                          <thead className="sticky top-0 bg-[#101827] text-slate-500">
-                            <tr className="border-b border-white/10">
+                          <thead className="sticky top-0 bg-white text-[#59636e]">
+                            <tr className="border-b border-[#d0d7de]">
                               <th className="px-2 py-2">Column</th>
                               <th className="px-2 py-2">Type</th>
                               <th className="px-2 py-2 text-right">Nulls</th>
@@ -2706,24 +2706,24 @@ export default function Home() {
                                 (item) => item.column === column.name,
                               );
                               return (
-                                <tr key={column.name} className="border-b border-white/[0.04] align-top text-slate-300">
+                                <tr key={column.name} className="border-b border-[#eaeef2] align-top text-[#24292f]">
                                   <td className="px-2 py-2">
                                     <span className="font-mono">{column.name}</span>
-                                    {description?.system_column && <span className="ml-1 text-[9px] text-slate-600">system</span>}
-                                    {column.observed_unique && <span className="ml-1 text-[9px] text-emerald-400">observed unique</span>}
-                                    {description?.declared_key_hint && <span className="ml-1 text-[9px] text-blue-300">Ice key hint</span>}
-                                    {description?.description && <span className="mt-1 block max-w-48 text-[9px] leading-4 text-slate-600">{description.description}</span>}
+                                    {description?.system_column && <span className="ml-1 text-[9px] text-[#656d76]">system</span>}
+                                    {column.observed_unique && <span className="ml-1 text-[9px] text-[#1a7f37]">observed unique</span>}
+                                    {description?.declared_key_hint && <span className="ml-1 text-[9px] text-[#1f2328]">Ice key hint</span>}
+                                    {description?.description && <span className="mt-1 block max-w-48 text-[9px] leading-4 text-[#656d76]">{description.description}</span>}
                                   </td>
-                                  <td className="px-2 py-2 text-slate-500">{column.data_type}{column.is_nullable ? " · nullable" : ""}</td>
+                                  <td className="px-2 py-2 text-[#59636e]">{column.data_type}{column.is_nullable ? " · nullable" : ""}</td>
                                   <td className="px-2 py-2 text-right tabular-nums">{column.null_count.toLocaleString()} · {column.null_percent}%</td>
                                   <td className="px-2 py-2 text-right tabular-nums">{column.distinct_count.toLocaleString()}</td>
                                   <td className="px-2 py-2 text-right tabular-nums">{column.duplicate_count.toLocaleString()}</td>
-                                  <td className="max-w-36 break-all px-2 py-2 text-slate-500">
+                                  <td className="max-w-36 break-all px-2 py-2 text-[#59636e]">
                                     {column.min_value === null ? "—" : String(column.min_value)}
                                     {" / "}
                                     {column.max_value === null ? "—" : String(column.max_value)}
                                   </td>
-                                  <td className="max-w-48 break-all px-2 py-2 text-slate-500">
+                                  <td className="max-w-48 break-all px-2 py-2 text-[#59636e]">
                                     {column.sample_values.map(String).join(", ") || "—"}
                                   </td>
                                 </tr>
@@ -2739,20 +2739,20 @@ export default function Home() {
             </div>
             <section
               id="keys-relationships"
-              className="scroll-mt-24 rounded-2xl border border-white/10 bg-[#101827] p-5 sm:p-6"
+              className="scroll-mt-24 rounded-2xl border border-[#d0d7de] bg-white p-5 sm:p-6"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#59636e]">
                     Phase 4 · deterministic DuckDB analysis
                   </p>
                   <h2 className="mt-2 text-lg font-semibold">Keys &amp; relationships</h2>
-                  <p className="mt-1 max-w-2xl text-[10px] leading-5 text-slate-500">
+                  <p className="mt-1 max-w-2xl text-[10px] leading-5 text-[#59636e]">
                     Candidate keys are tested with grouped SQL and null counts. Relationship
                     edges are shown only after value overlap is verified against the sample.
                   </p>
                 </div>
-                <span className="rounded-md border border-white/10 px-2 py-1 text-[11px] text-slate-500">
+                <span className="rounded-md border border-[#d0d7de] px-2 py-1 text-[11px] text-[#59636e]">
                   {candidateKeyTables && Object.keys(candidateKeyTables).length
                     ? `${Object.keys(candidateKeyTables).length} tables analyzed`
                     : "Run-backed analysis"}
@@ -2766,7 +2766,7 @@ export default function Home() {
                     aria-label="Filter relationships by module"
                     value={relationshipModule}
                     onChange={(event) => setRelationshipModule(event.target.value)}
-                    className="w-full rounded-lg border border-white/10 bg-[#0b1220] px-3 py-2 text-xs text-slate-300"
+                    className="w-full rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-2 text-xs text-[#24292f]"
                   >
                     <option value="all">All modules</option>
                     {relationshipModules.map((module) => (
@@ -2780,7 +2780,7 @@ export default function Home() {
                     aria-label="Filter relationships by priority"
                     value={relationshipPriority}
                     onChange={(event) => setRelationshipPriority(event.target.value)}
-                    className="w-full rounded-lg border border-white/10 bg-[#0b1220] px-3 py-2 text-xs text-slate-300"
+                    className="w-full rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-2 text-xs text-[#24292f]"
                   >
                     <option value="all">All priorities</option>
                     <option value="1">Priority 1</option>
@@ -2791,51 +2791,51 @@ export default function Home() {
               </div>
 
               <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                <div className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
-                  <p className="text-[10px] text-slate-500">Verified relationships</p>
-                  <p className="mt-1 text-lg font-semibold text-slate-100">
+                <div className="rounded-lg border border-[#d8dee4] bg-[#f6f8fa] p-3">
+                  <p className="text-[10px] text-[#59636e]">Verified relationships</p>
+                  <p className="mt-1 text-lg font-semibold text-[#1f2328]">
                     {relationshipGraph?.summary.confirmed_relationships ?? "—"}
                   </p>
                 </div>
-                <div className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
-                  <p className="text-[10px] text-slate-500">PODetail rows without PORel</p>
-                  <p className="mt-1 text-lg font-semibold text-amber-200">
+                <div className="rounded-lg border border-[#d8dee4] bg-[#f6f8fa] p-3">
+                  <p className="text-[10px] text-[#59636e]">PODetail rows without PORel</p>
+                  <p className="mt-1 text-lg font-semibold text-[#9a6700]">
                     {relationshipSummary?.missing_porrel_parent_rows ?? "—"}
                   </p>
-                  <p className="mt-1 text-[9px] text-slate-600">
+                  <p className="mt-1 text-[9px] text-[#656d76]">
                     {relationshipSummary?.missing_porrel_status ?? "not analyzed"}
                   </p>
                 </div>
-                <div className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
-                  <p className="text-[10px] text-slate-500">Orphan RcvDtl → PODetail</p>
-                  <p className="mt-1 text-lg font-semibold text-rose-200">
+                <div className="rounded-lg border border-[#d8dee4] bg-[#f6f8fa] p-3">
+                  <p className="text-[10px] text-[#59636e]">Orphan RcvDtl → PODetail</p>
+                  <p className="mt-1 text-lg font-semibold text-[#cf222e]">
                     {relationshipSummary?.orphan_records_by_child_table.RcvDtl ?? "—"}
                   </p>
-                  <p className="mt-1 text-[9px] text-slate-600">
+                  <p className="mt-1 text-[9px] text-[#656d76]">
                     {relationshipSummary?.orphan_analysis_status_by_child_table.RcvDtl ?? "not analyzed"}
                   </p>
                 </div>
-                <div className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
-                  <p className="text-[10px] text-slate-500">Orphan APInvDtl → PODetail</p>
-                  <p className="mt-1 text-lg font-semibold text-rose-200">
+                <div className="rounded-lg border border-[#d8dee4] bg-[#f6f8fa] p-3">
+                  <p className="text-[10px] text-[#59636e]">Orphan APInvDtl → PODetail</p>
+                  <p className="mt-1 text-lg font-semibold text-[#cf222e]">
                     {relationshipSummary?.orphan_records_by_child_table.APInvDtl ?? "—"}
                   </p>
-                  <p className="mt-1 text-[9px] text-slate-600">
+                  <p className="mt-1 text-[9px] text-[#656d76]">
                     {relationshipSummary?.orphan_analysis_status_by_child_table.APInvDtl ?? "not analyzed"}
                   </p>
                 </div>
               </div>
 
               {!runId ? (
-                <p className="mt-4 rounded-lg border border-dashed border-white/10 px-3 py-5 text-center text-xs text-slate-500">
+                <p className="mt-4 rounded-lg border border-dashed border-[#d0d7de] px-3 py-5 text-center text-xs text-[#59636e]">
                   Start a discovery run to generate candidate-key and relationship evidence.
                 </p>
               ) : (
                 <>
                   <div className="mt-5">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-slate-200">Candidate keys</h3>
-                      <p className="text-[10px] text-slate-500">
+                      <h3 className="text-sm font-semibold text-[#1f2328]">Candidate keys</h3>
+                      <p className="text-[10px] text-[#59636e]">
                         Declared constraints, observed unique values, and minimal business keys remain distinct.
                       </p>
                     </div>
@@ -2843,35 +2843,35 @@ export default function Home() {
                       {filteredCandidateKeyTables.map((table) => (
                         <details
                           key={table.name}
-                          className="rounded-lg border border-white/[0.06] bg-[#0b1220] px-3 py-2.5"
+                          className="rounded-lg border border-[#d8dee4] bg-[#f6f8fa] px-3 py-2.5"
                         >
-                          <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-xs text-slate-300">
+                          <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-xs text-[#24292f]">
                             <span className="font-mono">Erp.{table.name}</span>
-                            <span className="rounded bg-white/5 px-1.5 py-1 text-[9px] text-slate-500">
+                            <span className="rounded bg-[#eaeef2] px-1.5 py-1 text-[9px] text-[#59636e]">
                               P{table.priority} · {table.module}
                             </span>
-                            <span className="ml-auto text-[10px] text-slate-500">
+                            <span className="ml-auto text-[10px] text-[#59636e]">
                               {table.business_keys.length} minimal business key{table.business_keys.length === 1 ? "" : "s"}
                             </span>
                           </summary>
-                          <div className="mt-3 space-y-3 border-t border-white/[0.06] pt-3">
+                          <div className="mt-3 space-y-3 border-t border-[#d8dee4] pt-3">
                             <div>
-                              <p className="mb-1 text-[10px] font-medium text-slate-400">Minimal SQL-verified business keys</p>
+                              <p className="mb-1 text-[10px] font-medium text-[#59636e]">Minimal SQL-verified business keys</p>
                               {table.business_keys.length ? (
                                 <div className="space-y-1">
                                   {table.business_keys.map((key) => (
-                                    <div key={key.columns.join("+")} className="rounded bg-emerald-400/[0.04] px-2 py-1.5 text-[10px]">
-                                      <span className="font-mono text-emerald-200">{key.columns.join(" + ")}</span>
-                                      <span className="ml-2 text-slate-500">{key.row_count.toLocaleString()} rows · {key.duplicate_count} duplicates · {key.null_count} nulls</span>
-                                      <p className="mt-1 leading-4 text-slate-500">{key.rationale}</p>
+                                    <div key={key.columns.join("+")} className="rounded bg-[#dafbe1]/60 px-2 py-1.5 text-[10px]">
+                                      <span className="font-mono text-[#1a7f37]">{key.columns.join(" + ")}</span>
+                                      <span className="ml-2 text-[#59636e]">{key.row_count.toLocaleString()} rows · {key.duplicate_count} duplicates · {key.null_count} nulls</span>
+                                      <p className="mt-1 leading-4 text-[#59636e]">{key.rationale}</p>
                                     </div>
                                   ))}
                                 </div>
                               ) : (
-                                <p className="text-[10px] text-slate-500">No minimal business key was verified within the configured search bounds.</p>
+                                <p className="text-[10px] text-[#59636e]">No minimal business key was verified within the configured search bounds.</p>
                               )}
                             </div>
-                            <p className="text-[10px] text-slate-500">
+                            <p className="text-[10px] text-[#59636e]">
                               Declared database keys: {[
                                 ...table.declared_database_keys.primary_keys.map((key) => `PK ${key.columns.join(" + ")}`),
                                 ...table.declared_database_keys.unique_constraints.map((key) => `UNIQUE ${key.columns.join(" + ")}`),
@@ -2879,20 +2879,20 @@ export default function Home() {
                               {" · "}Observed unique columns: {table.observed_unique_columns.map((column) => `${column.column}${column.is_system_column ? " (system)" : ""}`).join(", ") || "none"}
                             </p>
                             <details>
-                              <summary className="cursor-pointer text-[10px] text-blue-200">
+                              <summary className="cursor-pointer text-[10px] text-[#1f2328]">
                                 SQL evidence · {table.sql_evidence.length} bounded candidates tested
                               </summary>
                               <div className="mt-2 max-h-72 space-y-2 overflow-auto">
                                 {table.sql_evidence
                                   .filter((item) => item.outcome !== "rejected_duplicates" || item.columns.length === 1)
                                   .map((item, index) => (
-                                    <details key={`${item.outcome}-${item.columns.join("+")}-${index}`} className="rounded border border-white/[0.06] p-2">
-                                      <summary className="cursor-pointer text-[9px] text-slate-400">
+                                    <details key={`${item.outcome}-${item.columns.join("+")}-${index}`} className="rounded border border-[#d8dee4] p-2">
+                                      <summary className="cursor-pointer text-[9px] text-[#59636e]">
                                         {item.columns.join(" + ")} · {item.outcome.replaceAll("_", " ")} · {item.duplicate_count} duplicate rows · {item.null_count} null rows
                                         {item.minimal_subset ? ` · minimal subset: ${item.minimal_subset.join(" + ")}` : ""}
                                       </summary>
-                                      <p className="mt-2 text-[9px] leading-4 text-slate-500">{item.rationale}</p>
-                                      <pre className="mt-2 overflow-auto whitespace-pre-wrap break-all rounded bg-black/20 p-2 text-[9px] leading-4 text-slate-400">{item.uniqueness_sql}{"\n"}{item.null_sql}</pre>
+                                      <p className="mt-2 text-[9px] leading-4 text-[#59636e]">{item.rationale}</p>
+                                      <pre className="mt-2 overflow-auto whitespace-pre-wrap break-all rounded bg-[#f6f8fa] p-2 text-[9px] leading-4 text-[#59636e]">{item.uniqueness_sql}{"\n"}{item.null_sql}</pre>
                                     </details>
                                   ))}
                               </div>
@@ -2901,7 +2901,7 @@ export default function Home() {
                         </details>
                       ))}
                       {filteredCandidateKeyTables.length === 0 && (
-                        <p className="rounded-lg border border-dashed border-white/10 px-3 py-5 text-center text-xs text-slate-500">
+                        <p className="rounded-lg border border-dashed border-[#d0d7de] px-3 py-5 text-center text-xs text-[#59636e]">
                           Candidate-key evidence is loading or no tables match these filters.
                         </p>
                       )}
@@ -2910,13 +2910,13 @@ export default function Home() {
 
                   <div className="mt-6">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-slate-200">Verified relationship graph</h3>
-                      <span className="text-[10px] text-slate-500">
+                      <h3 className="text-sm font-semibold text-[#1f2328]">Verified relationship graph</h3>
+                      <span className="text-[10px] text-[#59636e]">
                         {filteredRelationships.length} verified edges · unmatched name candidates are excluded
                       </span>
                     </div>
                     {filteredRelationships.length ? (
-                      <div className="h-[420px] overflow-hidden rounded-lg border border-white/[0.06] bg-[#0b1220]">
+                      <div className="h-[420px] overflow-hidden rounded-lg border border-[#d8dee4] bg-[#f6f8fa]">
                         <ReactFlow
                           nodes={relationshipFlowNodes}
                           edges={relationshipFlowEdges}
@@ -2927,18 +2927,18 @@ export default function Home() {
                           nodesConnectable={false}
                           elementsSelectable
                         >
-                          <Background color="#1e293b" gap={20} />
+                          <Background color="#d0d7de" gap={20} />
                           <Controls />
                           <MiniMap
                             pannable
                             zoomable
-                            nodeColor={() => "#1e3a8a"}
-                            maskColor="rgb(9 14 26 / 70%)"
+                            nodeColor={() => "#1f2328"}
+                            maskColor="rgb(246 248 250 / 75%)"
                           />
                         </ReactFlow>
                       </div>
                     ) : (
-                      <p className="rounded-lg border border-dashed border-white/10 px-3 py-5 text-center text-xs text-slate-500">
+                      <p className="rounded-lg border border-dashed border-[#d0d7de] px-3 py-5 text-center text-xs text-[#59636e]">
                         Relationship graph is loading or no verified edge matches these filters.
                       </p>
                     )}
@@ -2946,14 +2946,14 @@ export default function Home() {
                       {filteredRelationships.map((relationship) => {
                         const completeness = relationshipCompleteness[relationship.id];
                         return (
-                          <details key={relationship.id} className="rounded-lg border border-white/[0.06] bg-[#0b1220] px-3 py-2.5">
-                            <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-[10px] text-slate-300">
+                          <details key={relationship.id} className="rounded-lg border border-[#d8dee4] bg-[#f6f8fa] px-3 py-2.5">
+                            <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-[10px] text-[#24292f]">
                               <span className="font-mono">{relationship.parent_table} → {relationship.child_table}</span>
-                              <span className="rounded bg-blue-400/[0.08] px-1.5 py-1 text-blue-200">{relationship.cardinality} · {relationship.referential_match_percent}% match</span>
-                              <span className="ml-auto text-slate-500">{completeness?.optionality ?? "loading"} · {relationship.confidence} confidence</span>
+                              <span className="rounded bg-[#f6f8fa] px-1.5 py-1 text-[#1f2328]">{relationship.cardinality} · {relationship.referential_match_percent}% match</span>
+                              <span className="ml-auto text-[#59636e]">{completeness?.optionality ?? "loading"} · {relationship.confidence} confidence</span>
                             </summary>
-                            <div className="mt-2 grid gap-2 border-t border-white/[0.06] pt-2 text-[9px] text-slate-500 sm:grid-cols-2 xl:grid-cols-4">
-                              <span>Join columns: <span className="font-mono text-slate-300">{relationship.columns.join(" + ")}</span></span>
+                            <div className="mt-2 grid gap-2 border-t border-[#d8dee4] pt-2 text-[9px] text-[#59636e] sm:grid-cols-2 xl:grid-cols-4">
+                              <span>Join columns: <span className="font-mono text-[#24292f]">{relationship.columns.join(" + ")}</span></span>
                               <span>Matching child rows: {relationship.evidence.matching_child_rows.toLocaleString()}</span>
                               <span>Parent rows without child: {relationship.evidence.parent_without_children.toLocaleString()}</span>
                               <span>Orphan child rows: {relationship.evidence.orphan_child_rows.toLocaleString()}</span>
@@ -2962,8 +2962,8 @@ export default function Home() {
                               {completeness && <span className="sm:col-span-2 xl:col-span-4">{completeness.safe_strategy}</span>}
                             </div>
                             <details className="mt-2">
-                              <summary className="cursor-pointer text-[9px] text-blue-200">SQL overlap and cardinality evidence</summary>
-                              <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-black/20 p-2 text-[9px] leading-4 text-slate-400">{relationship.evidence.sql}</pre>
+                              <summary className="cursor-pointer text-[9px] text-[#1f2328]">SQL overlap and cardinality evidence</summary>
+                              <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-[#f6f8fa] p-2 text-[9px] leading-4 text-[#59636e]">{relationship.evidence.sql}</pre>
                             </details>
                           </details>
                         );
@@ -2975,21 +2975,21 @@ export default function Home() {
             </section>
             <section
               id="dimensional-models"
-              className="scroll-mt-24 rounded-2xl border border-white/10 bg-[#101827] p-5 sm:p-6"
+              className="scroll-mt-24 rounded-2xl border border-[#d0d7de] bg-white p-5 sm:p-6"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#59636e]">
                     Phase 5 · deterministic grain and model proposal
                   </p>
                   <h2 className="mt-2 text-lg font-semibold">Dimensional model workspace</h2>
-                  <p className="mt-1 max-w-2xl text-[10px] leading-5 text-slate-500">
+                  <p className="mt-1 max-w-2xl text-[10px] leading-5 text-[#59636e]">
                     Fact processes stay at their verified source grains. Dimension lookups
                     use verified many-to-one paths; warehouse objects are proposals, not
                     materialized tables.
                   </p>
                 </div>
-                <span className="rounded-md border border-white/10 px-2 py-1 text-[11px] text-slate-500">
+                <span className="rounded-md border border-[#d0d7de] px-2 py-1 text-[11px] text-[#59636e]">
                   {dimensionalModel
                     ? `${dimensionalModel.summary.fact_count} facts · ${dimensionalModel.summary.dimension_count} dimensions`
                     : "Run-backed model"}
@@ -2997,38 +2997,38 @@ export default function Home() {
               </div>
 
               {!runId ? (
-                <p className="mt-4 rounded-lg border border-dashed border-white/10 px-3 py-5 text-center text-xs text-slate-500">
+                <p className="mt-4 rounded-lg border border-dashed border-[#d0d7de] px-3 py-5 text-center text-xs text-[#59636e]">
                   Start a discovery run to classify source grains and design the dimensional model.
                 </p>
               ) : !dimensionalModel ? (
-                <p className="mt-4 rounded-lg border border-dashed border-white/10 px-3 py-5 text-center text-xs text-slate-500">
+                <p className="mt-4 rounded-lg border border-dashed border-[#d0d7de] px-3 py-5 text-center text-xs text-[#59636e]">
                   The model artifacts are being loaded or were not produced by this run.
                 </p>
               ) : (
                 <>
                   <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    <div className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
-                      <p className="text-[10px] text-slate-500">Separate fact processes</p>
-                      <p className="mt-1 text-lg font-semibold text-blue-200">
+                    <div className="rounded-lg border border-[#d8dee4] bg-[#f6f8fa] p-3">
+                      <p className="text-[10px] text-[#59636e]">Separate fact processes</p>
+                      <p className="mt-1 text-lg font-semibold text-[#1f2328]">
                         {dimensionalModel.summary.fact_count}
                       </p>
                     </div>
-                    <div className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
-                      <p className="text-[10px] text-slate-500">Conformed dimensions</p>
-                      <p className="mt-1 text-lg font-semibold text-emerald-200">
+                    <div className="rounded-lg border border-[#d8dee4] bg-[#f6f8fa] p-3">
+                      <p className="text-[10px] text-[#59636e]">Conformed dimensions</p>
+                      <p className="mt-1 text-lg font-semibold text-[#1a7f37]">
                         {dimensionalModel.summary.dimension_count}
                       </p>
                     </div>
-                    <div className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
-                      <p className="text-[10px] text-slate-500">Role-playing date roles</p>
-                      <p className="mt-1 text-lg font-semibold text-slate-100">
+                    <div className="rounded-lg border border-[#d8dee4] bg-[#f6f8fa] p-3">
+                      <p className="text-[10px] text-[#59636e]">Role-playing date roles</p>
+                      <p className="mt-1 text-lg font-semibold text-[#1f2328]">
                         {dimensionalModel.summary.role_playing_date_count}
                       </p>
                     </div>
-                    <div className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
-                      <p className="text-[10px] text-slate-500">Model warnings</p>
+                    <div className="rounded-lg border border-[#d8dee4] bg-[#f6f8fa] p-3">
+                      <p className="text-[10px] text-[#59636e]">Model warnings</p>
                       <p className={`mt-1 text-lg font-semibold ${
-                        dimensionalModel.summary.warning_count ? "text-amber-200" : "text-emerald-200"
+                        dimensionalModel.summary.warning_count ? "text-[#9a6700]" : "text-[#1a7f37]"
                       }`}>
                         {dimensionalModel.summary.warning_count}
                       </p>
@@ -3037,13 +3037,13 @@ export default function Home() {
 
                   <div className="mt-5">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-slate-200">Fact constellation</h3>
-                      <span className="text-[10px] text-slate-500">
-                        Green nodes: dimensions · blue nodes: facts · edges: roles
+                      <h3 className="text-sm font-semibold text-[#1f2328]">Fact constellation</h3>
+                      <span className="text-[10px] text-[#59636e]">
+                        Black-bordered white nodes: facts · gray-bordered nodes: dimensions · edges: roles
                       </span>
                     </div>
                     {modelFlowNodes.length ? (
-                      <div className="h-[540px] overflow-hidden rounded-lg border border-white/[0.06] bg-[#0b1220]">
+                      <div className="h-[540px] overflow-hidden rounded-lg border border-[#d8dee4] bg-[#f6f8fa]">
                         <ReactFlow
                           nodes={modelFlowNodes}
                           edges={modelFlowEdges}
@@ -3055,22 +3055,22 @@ export default function Home() {
                           nodesConnectable={false}
                           elementsSelectable
                         >
-                          <Background color="#1e293b" gap={20} />
+                          <Background color="#d0d7de" gap={20} />
                           <Controls />
                           <MiniMap
                             pannable
                             zoomable
                             nodeColor={(node) =>
                               (node.data as ModelCanvasNodeData).kind === "fact"
-                                ? "#2563eb"
-                                : "#059669"
+                                ? "#1f2328"
+                                : "#8c959f"
                             }
-                            maskColor="rgb(9 14 26 / 70%)"
+                            maskColor="rgb(246 248 250 / 75%)"
                           />
                         </ReactFlow>
                       </div>
                     ) : (
-                      <p className="rounded-lg border border-dashed border-white/10 px-3 py-5 text-center text-xs text-slate-500">
+                      <p className="rounded-lg border border-dashed border-[#d0d7de] px-3 py-5 text-center text-xs text-[#59636e]">
                         No in-scope fact and dimension relationships were verified.
                       </p>
                     )}
@@ -3078,44 +3078,44 @@ export default function Home() {
 
                   <div className="mt-5 grid gap-4 xl:grid-cols-2">
                     <div>
-                      <h3 className="mb-2 text-sm font-semibold text-slate-200">Fact tables</h3>
+                      <h3 className="mb-2 text-sm font-semibold text-[#1f2328]">Fact tables</h3>
                       <div className="space-y-2">
                         {dimensionalModel.facts.map((fact) => (
                           <details
                             key={fact.name}
-                            className="rounded-lg border border-white/[0.06] bg-[#0b1220] px-3 py-2.5"
+                            className="rounded-lg border border-[#d8dee4] bg-[#f6f8fa] px-3 py-2.5"
                           >
-                            <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-xs text-slate-300">
+                            <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-xs text-[#24292f]">
                               <span className="font-mono">{fact.name}</span>
-                              <span className="rounded bg-blue-400/[0.08] px-1.5 py-1 text-[9px] text-blue-200">
+                              <span className="rounded bg-[#f6f8fa] px-1.5 py-1 text-[9px] text-[#1f2328]">
                                 Erp.{fact.source_table}
                               </span>
-                              <span className="ml-auto text-[9px] text-slate-500">
+                              <span className="ml-auto text-[9px] text-[#59636e]">
                                 {fact.grain_verified ? "verified grain" : "grain needs review"}
                               </span>
                             </summary>
-                            <div className="mt-3 space-y-3 border-t border-white/[0.06] pt-3 text-[10px]">
-                              <p className="leading-5 text-slate-300">
-                                <span className="text-slate-500">Grain: </span>
+                            <div className="mt-3 space-y-3 border-t border-[#d8dee4] pt-3 text-[10px]">
+                              <p className="leading-5 text-[#24292f]">
+                                <span className="text-[#59636e]">Grain: </span>
                                 {fact.grain ?? "No metadata grain hint"}
                                 {" · "}
-                                <span className="font-mono text-slate-400">
+                                <span className="font-mono text-[#59636e]">
                                   {fact.source_business_key_columns?.join(" + ") || "No verified business key"}
                                 </span>
                               </p>
-                              <p className="leading-5 text-slate-400">
-                                <span className="text-slate-500">Surrogate key: </span>
+                              <p className="leading-5 text-[#59636e]">
+                                <span className="text-[#59636e]">Surrogate key: </span>
                                 <span className="font-mono">{fact.surrogate_key.name}</span>
                                 {" · "}
                                 {fact.surrogate_key.generation}
                               </p>
                               <div>
-                                <p className="mb-1 text-slate-500">Measures</p>
+                                <p className="mb-1 text-[#59636e]">Measures</p>
                                 <div className="flex flex-wrap gap-1.5">
                                   {fact.measures.map((measure) => (
                                     <span
                                       key={measure.name}
-                                      className="rounded bg-white/[0.04] px-2 py-1 text-slate-300"
+                                      className="rounded bg-[#f6f8fa] px-2 py-1 text-[#24292f]"
                                     >
                                       {measure.name} · {measure.aggregation}
                                       {measure.source_column ? ` · ${measure.source_column}` : ""}
@@ -3123,20 +3123,20 @@ export default function Home() {
                                   ))}
                                 </div>
                               </div>
-                              <p className="leading-5 text-slate-400">
-                                <span className="text-slate-500">Dimensions: </span>
+                              <p className="leading-5 text-[#59636e]">
+                                <span className="text-[#59636e]">Dimensions: </span>
                                 {fact.dimensions.map((dimension) =>
                                   `${dimension.name} (${dimension.role})`,
                                 ).join(" · ") || "No verified dimension lookup in scope"}
                               </p>
                               {fact.degenerate_dimensions.length > 0 && (
-                                <p className="text-slate-400">
+                                <p className="text-[#59636e]">
                                   Degenerate attributes: <span className="font-mono">{fact.degenerate_dimensions.join(", ")}</span>
                                 </p>
                               )}
                               {fact.optional_child_findings.length > 0 && (
-                                <div className="rounded border border-amber-400/15 bg-amber-400/[0.03] p-2 text-slate-400">
-                                  <p className="mb-1 font-medium text-amber-200">Optional child findings</p>
+                                <div className="rounded border border-[#d4a72c]/40 bg-[#fff8c5]/60 p-2 text-[#59636e]">
+                                  <p className="mb-1 font-medium text-[#9a6700]">Optional child findings</p>
                                   {fact.optional_child_findings.map((child) => (
                                     <p key={child.child_table} className="leading-5">
                                       {child.child_table}: {child.optionality} · {child.parent_without_children.toLocaleString()} parent rows without children · {child.orphan_child_rows.toLocaleString()} orphans
@@ -3147,8 +3147,8 @@ export default function Home() {
                               )}
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <details className="flex-1">
-                                  <summary className="cursor-pointer text-blue-200">Source-to-target lineage</summary>
-                                  <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-black/20 p-2 text-[9px] leading-4 text-slate-400">
+                                  <summary className="cursor-pointer text-[#1f2328]">Source-to-target lineage</summary>
+                                  <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-[#f6f8fa] p-2 text-[9px] leading-4 text-[#59636e]">
                                     {JSON.stringify(fact.source_to_target_lineage, null, 2)}
                                   </pre>
                                 </details>
@@ -3158,7 +3158,7 @@ export default function Home() {
                                     setSelectedPreviewModelTable(fact.name);
                                     modelPreviewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
                                   }}
-                                  className="rounded-md border border-blue-400/25 bg-blue-400/10 px-2.5 py-1 text-[10px] font-medium text-blue-200 hover:bg-blue-400/20"
+                                  className="rounded-md border border-[#1f2328]/30 bg-[#f6f8fa] px-2.5 py-1 text-[10px] font-medium text-[#1f2328] hover:bg-[#09090b]"
                                 >
                                   Preview sample data
                                 </button>
@@ -3169,34 +3169,34 @@ export default function Home() {
                       </div>
                     </div>
                     <div>
-                      <h3 className="mb-2 text-sm font-semibold text-slate-200">Conformed dimensions</h3>
+                      <h3 className="mb-2 text-sm font-semibold text-[#1f2328]">Conformed dimensions</h3>
                       <div className="space-y-2">
                         {dimensionalModel.dimensions.map((dimension) => (
                           <details
                             key={dimension.name}
-                            className="rounded-lg border border-white/[0.06] bg-[#0b1220] px-3 py-2.5"
+                            className="rounded-lg border border-[#d8dee4] bg-[#f6f8fa] px-3 py-2.5"
                           >
-                            <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-xs text-slate-300">
+                            <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-xs text-[#24292f]">
                               <span className="font-mono">{dimension.name}</span>
-                              <span className="rounded bg-emerald-400/[0.08] px-1.5 py-1 text-[9px] text-emerald-200">
+                              <span className="rounded bg-[#dafbe1] px-1.5 py-1 text-[9px] text-[#1a7f37]">
                                 {dimension.source_table ? `Erp.${dimension.source_table}` : "Generated calendar"}
                               </span>
-                              <span className="ml-auto text-[9px] text-slate-500">{dimension.scd_strategy}</span>
+                              <span className="ml-auto text-[9px] text-[#59636e]">{dimension.scd_strategy}</span>
                             </summary>
-                            <div className="mt-3 space-y-2 border-t border-white/[0.06] pt-3 text-[10px] leading-5 text-slate-400">
+                            <div className="mt-3 space-y-2 border-t border-[#d8dee4] pt-3 text-[10px] leading-5 text-[#59636e]">
                               <p>
-                                <span className="text-slate-500">Business key: </span>
+                                <span className="text-[#59636e]">Business key: </span>
                                 <span className="font-mono">{dimension.business_key_columns.join(" + ") || "Generated"}</span>
                                 {" · "}
-                                <span className="text-slate-500">Surrogate: </span>
+                                <span className="text-[#59636e]">Surrogate: </span>
                                 <span className="font-mono">{dimension.surrogate_key.name}</span>
                               </p>
                               <p>
-                                <span className="text-slate-500">SCD attributes: </span>
+                                <span className="text-[#59636e]">SCD attributes: </span>
                                 {dimension.scd_attributes.join(", ") || "Generated calendar attributes"}
                               </p>
                               {dimension.role_playing_roles?.map((role) => (
-                                <p key={`${role.fact_name}-${role.role}`} className="text-blue-200">
+                                <p key={`${role.fact_name}-${role.role}`} className="text-[#1f2328]">
                                   {role.label}: {role.fact_name} ← {role.source_table}.{role.source_column}
                                 </p>
                               ))}
@@ -3207,7 +3207,7 @@ export default function Home() {
                                     setSelectedPreviewModelTable(dimension.name);
                                     modelPreviewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
                                   }}
-                                  className="rounded-md border border-emerald-400/25 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-medium text-emerald-200 hover:bg-emerald-400/20"
+                                  className="rounded-md border border-[#aceebb] bg-[#dafbe1] px-2.5 py-1 text-[10px] font-medium text-[#1a7f37] hover:bg-[#1a7f37]/20"
                                 >
                                   Preview sample data
                                 </button>
@@ -3223,16 +3223,16 @@ export default function Home() {
                     <div
                       id="model-data-preview"
                       ref={modelPreviewRef}
-                      className="mt-5 scroll-mt-24 rounded-lg border border-white/[0.08] bg-[#0b1220] p-4"
+                      className="mt-5 scroll-mt-24 rounded-lg border border-[#d0d7de] bg-[#f6f8fa] p-4"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div>
-                          <h3 className="text-sm font-semibold text-slate-200">
+                          <h3 className="text-sm font-semibold text-[#1f2328]">
                             Modelled table sample data
                           </h3>
-                          <p className="mt-1 text-[10px] text-slate-400">
+                          <p className="mt-1 text-[10px] text-[#59636e]">
                             {activePreviewModelMeta?.kind === "fact" ? "Fact" : "Dimension"}:{" "}
-                            <span className="font-mono text-slate-200">{activePreviewModelTable}</span>
+                            <span className="font-mono text-[#1f2328]">{activePreviewModelTable}</span>
                             {activePreviewModelMeta?.sourceTable
                               ? ` · Source Erp.${activePreviewModelMeta.sourceTable}`
                               : " · Generated calendar"}
@@ -3241,13 +3241,13 @@ export default function Home() {
                               : ""}
                           </p>
                         </div>
-                        <label className="flex items-center gap-2 text-[10px] text-slate-400">
+                        <label className="flex items-center gap-2 text-[10px] text-[#59636e]">
                           <span>Table</span>
                           <select
                             aria-label="Select modelled table to preview"
                             value={activePreviewModelTable}
                             onChange={(event) => setSelectedPreviewModelTable(event.target.value)}
-                            className="rounded-md border border-white/10 bg-[#101827] px-2.5 py-1.5 font-mono text-xs text-slate-200 outline-none focus:border-blue-400/50"
+                            className="rounded-md border border-[#d0d7de] bg-white px-2.5 py-1.5 font-mono text-xs text-[#1f2328] outline-none focus:border-[#1f2328]"
                           >
                             <optgroup label="Fact tables">
                               {dimensionalModel.facts.map((fact) => (
@@ -3276,10 +3276,8 @@ export default function Home() {
                               onClick={() => setSelectedPreviewModelTable(table.name)}
                               className={`rounded-md border px-2 py-1 font-mono text-[10px] transition ${
                                 isSelected
-                                  ? table.kind === "fact"
-                                    ? "border-blue-400/40 bg-blue-400/15 text-blue-200"
-                                    : "border-emerald-400/40 bg-emerald-400/15 text-emerald-200"
-                                  : "border-white/10 bg-[#101827] text-slate-400 hover:border-white/20 hover:text-slate-200"
+                                  ? "border-[#1f2328] bg-[#1f2328] text-white"
+                                  : "border-[#d0d7de] bg-white text-[#59636e] hover:border-[#8c959f] hover:text-[#1f2328]"
                               }`}
                             >
                               {table.name}
@@ -3300,19 +3298,19 @@ export default function Home() {
                     </div>
                   )}
 
-                  <div className="mt-5 rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
-                    <h3 className="text-sm font-semibold text-slate-200">Common-grain reconciliation</h3>
-                    <p className="mt-2 text-[10px] leading-5 text-slate-400">
+                  <div className="mt-5 rounded-lg border border-[#d8dee4] bg-[#f6f8fa] p-3">
+                    <h3 className="text-sm font-semibold text-[#1f2328]">Common-grain reconciliation</h3>
+                    <p className="mt-2 text-[10px] leading-5 text-[#59636e]">
                       {dimensionalModel.common_grain_reconciliation.strategy}
                     </p>
                     {dimensionalModel.common_grain_reconciliation.fact_sources.length > 0 && (
-                      <p className="mt-2 font-mono text-[9px] text-slate-500">
+                      <p className="mt-2 font-mono text-[9px] text-[#59636e]">
                         Target grain: {dimensionalModel.common_grain_reconciliation.key_columns.join(" + ")}
                         {" · "}
                         {dimensionalModel.common_grain_reconciliation.fact_sources.map((source) => source.fact_name).join(" · ")}
                       </p>
                     )}
-                    <p className="mt-2 text-[9px] text-slate-500">
+                    <p className="mt-2 text-[9px] text-[#59636e]">
                       No child rows are synthesized · bridge tables proposed: 0 · model status: design only
                     </p>
                   </div>
@@ -3320,11 +3318,11 @@ export default function Home() {
                   {(dimensionalModel.warnings.length > 0 ||
                     dimensionalModel.out_of_scope_dimensions.length > 0 ||
                     (tableGrains?.warnings.length ?? 0) > 0) && (
-                    <div className="mt-5 rounded-lg border border-amber-400/15 bg-amber-400/[0.03] p-3">
-                      <h3 className="flex items-center gap-2 text-sm font-semibold text-amber-200">
+                    <div className="mt-5 rounded-lg border border-[#d4a72c]/40 bg-[#fff8c5]/60 p-3">
+                      <h3 className="flex items-center gap-2 text-sm font-semibold text-[#9a6700]">
                         <AlertTriangle size={14} /> Model warnings and scope limits
                       </h3>
-                      <ul className="mt-2 space-y-1.5 text-[10px] leading-5 text-slate-400">
+                      <ul className="mt-2 space-y-1.5 text-[10px] leading-5 text-[#59636e]">
                         {dimensionalModel.warnings.map((warning, index) => (
                           <li key={`${warning.type}-${warning.model_object ?? ""}-${index}`}>
                             {warning.message}
@@ -3343,13 +3341,13 @@ export default function Home() {
                   )}
 
                   {tableGrains && (
-                    <details className="mt-5 rounded-lg border border-white/[0.06] bg-[#0b1220] px-3 py-2.5">
-                      <summary className="cursor-pointer text-xs font-semibold text-slate-200">
+                    <details className="mt-5 rounded-lg border border-[#d8dee4] bg-[#f6f8fa] px-3 py-2.5">
+                      <summary className="cursor-pointer text-xs font-semibold text-[#1f2328]">
                         Source grain evidence · {tableGrains.summary.verified_grains}/{tableGrains.summary.tables_classified} verified
                       </summary>
                       <div className="mt-3 max-h-80 overflow-auto">
                         <table className="w-full border-collapse text-left text-[9px]">
-                          <thead className="sticky top-0 bg-[#0b1220] text-slate-500">
+                          <thead className="sticky top-0 bg-[#f6f8fa] text-[#59636e]">
                             <tr>
                               <th className="px-2 py-2">Source table</th>
                               <th className="px-2 py-2">Declared grain</th>
@@ -3359,7 +3357,7 @@ export default function Home() {
                           </thead>
                           <tbody>
                             {tableGrains.tables.map((table) => (
-                              <tr key={table.name} className="border-t border-white/[0.04] text-slate-400">
+                              <tr key={table.name} className="border-t border-[#eaeef2] text-[#59636e]">
                                 <td className="px-2 py-2 font-mono">{table.name}</td>
                                 <td className="px-2 py-2">{table.grain ?? "—"}</td>
                                 <td className="px-2 py-2 font-mono">{table.business_key?.join(" + ") ?? "Unverified"}</td>
@@ -3376,26 +3374,26 @@ export default function Home() {
             </section>
             <section
               id="approval-center"
-              className="scroll-mt-24 rounded-2xl border border-amber-400/20 bg-[#101827] p-5 sm:p-6"
+              className="scroll-mt-24 rounded-2xl border border-[#d4a72c]/50 bg-white p-5 sm:p-6"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#9a6700]">
                     Phase 6 · human-in-the-loop
                   </p>
                   <h2 className="mt-2 text-lg font-semibold">Human Approval Center</h2>
-                  <p className="mt-1 max-w-2xl text-[10px] leading-5 text-slate-500">
+                  <p className="mt-1 max-w-2xl text-[10px] leading-5 text-[#59636e]">
                     Decisions are persisted in SQLite and resume the existing LangGraph
                     checkpoint. The workflow status changes only when the backend emits it.
                   </p>
                 </div>
-                <span className="rounded-md border border-amber-300/20 bg-amber-300/[0.04] px-2 py-1 text-[10px] text-amber-200">
+                <span className="rounded-md border border-[#d4a72c]/50 bg-[#fff8c5] px-2 py-1 text-[10px] text-[#9a6700]">
                   {pendingApprovals.length} pending
                 </span>
               </div>
 
               {approvalMessage && (
-                <p className="mt-4 rounded-lg border border-blue-300/15 bg-blue-300/[0.04] px-3 py-2 text-[10px] text-blue-200">
+                <p className="mt-4 rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-2 text-[10px] text-[#1f2328]">
                   {approvalMessage}
                 </p>
               )}
@@ -3408,37 +3406,37 @@ export default function Home() {
                       onClick={() => setSelectedApprovalId(approval.id)}
                       className={`w-full rounded-lg border p-3 text-left transition ${
                         selectedApproval?.id === approval.id
-                          ? "border-amber-300/35 bg-amber-300/[0.06]"
-                          : "border-white/[0.06] bg-[#0b1220] hover:border-white/15"
+                          ? "border-[#9a6700] bg-[#fff8c5]"
+                          : "border-[#d8dee4] bg-[#f6f8fa] hover:border-[#d0d7de]"
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-semibold text-amber-200">
+                        <span className="text-[10px] font-semibold text-[#9a6700]">
                           {approval.risk_level.toUpperCase()} RISK
                         </span>
-                        <span className="text-[9px] text-slate-500">
+                        <span className="text-[9px] text-[#59636e]">
                           Review {approval.evaluation_cycle}
                         </span>
                       </div>
-                      <p className="mt-2 text-xs font-medium text-slate-200">
+                      <p className="mt-2 text-xs font-medium text-[#1f2328]">
                         {approval.title}
                       </p>
-                      <p className="mt-1 line-clamp-2 text-[10px] leading-4 text-slate-500">
+                      <p className="mt-1 line-clamp-2 text-[10px] leading-4 text-[#59636e]">
                         {approval.summary}
                       </p>
-                      <p className="mt-2 break-all font-mono text-[9px] text-slate-600">
+                      <p className="mt-2 break-all font-mono text-[9px] text-[#656d76]">
                         Run {approval.run_id}
                       </p>
                     </button>
                   ))}
                   {pendingApprovals.length === 0 && (
-                    <p className="rounded-lg border border-dashed border-white/10 px-3 py-5 text-center text-xs text-slate-500">
+                    <p className="rounded-lg border border-dashed border-[#d0d7de] px-3 py-5 text-center text-xs text-[#59636e]">
                       No pending approval requests.
                     </p>
                   )}
                   {approvalRequests.some((approval) => approval.status !== "pending") && (
-                    <details className="rounded-lg border border-white/[0.06] bg-[#0b1220] px-3 py-2">
-                      <summary className="cursor-pointer text-[10px] text-slate-400">
+                    <details className="rounded-lg border border-[#d8dee4] bg-[#f6f8fa] px-3 py-2">
+                      <summary className="cursor-pointer text-[10px] text-[#59636e]">
                         Resolved approval history
                       </summary>
                       <div className="mt-2 space-y-1.5">
@@ -3450,7 +3448,7 @@ export default function Home() {
                               type="button"
                               key={approval.id}
                               onClick={() => setSelectedApprovalId(approval.id)}
-                              className="flex w-full items-center justify-between gap-2 text-left text-[9px] text-slate-500 hover:text-slate-300"
+                              className="flex w-full items-center justify-between gap-2 text-left text-[9px] text-[#59636e] hover:text-[#24292f]"
                             >
                               <span className="truncate">{approval.title}</span>
                               <span>{approval.status.replaceAll("_", " ")}</span>
@@ -3462,47 +3460,47 @@ export default function Home() {
                 </div>
 
                 {selectedApproval ? (
-                  <div className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-4">
+                  <div className="rounded-lg border border-[#d8dee4] bg-[#f6f8fa] p-4">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-200">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[#9a6700]">
                           {selectedApproval.reason_code} · {selectedApproval.risk_level} risk
                         </p>
-                        <h3 className="mt-1 text-sm font-semibold text-slate-100">
+                        <h3 className="mt-1 text-sm font-semibold text-[#1f2328]">
                           {selectedApproval.title}
                         </h3>
                       </div>
-                      <span className="rounded bg-white/5 px-2 py-1 text-[9px] capitalize text-slate-400">
+                      <span className="rounded bg-[#eaeef2] px-2 py-1 text-[9px] capitalize text-[#59636e]">
                         {selectedApproval.status.replaceAll("_", " ")}
                       </span>
                     </div>
-                    <p className="mt-2 text-[10px] leading-5 text-slate-400">
+                    <p className="mt-2 text-[10px] leading-5 text-[#59636e]">
                       {selectedApproval.summary}
                     </p>
                     <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                      <div className="rounded bg-black/15 p-2">
-                        <p className="text-[9px] text-slate-600">Affected node</p>
-                        <p className="mt-1 font-mono text-[10px] text-slate-300">
+                      <div className="rounded bg-[#f6f8fa] p-2">
+                        <p className="text-[9px] text-[#656d76]">Affected node</p>
+                        <p className="mt-1 font-mono text-[10px] text-[#24292f]">
                           {selectedApproval.node_id}
                         </p>
                       </div>
-                      <div className="rounded bg-black/15 p-2">
-                        <p className="text-[9px] text-slate-600">Evidence artifact</p>
-                        <p className="mt-1 font-mono text-[10px] text-slate-300">
+                      <div className="rounded bg-[#f6f8fa] p-2">
+                        <p className="text-[9px] text-[#656d76]">Evidence artifact</p>
+                        <p className="mt-1 font-mono text-[10px] text-[#24292f]">
                           {selectedApproval.artifact_id ?? "Unavailable"} · v
                           {selectedApproval.artifact_version}
                         </p>
                       </div>
                     </div>
                     <div className="mt-3">
-                      <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">
+                      <p className="text-[9px] font-semibold uppercase tracking-wider text-[#59636e]">
                         Blocked downstream nodes
                       </p>
                       <div className="mt-1 flex flex-wrap gap-1">
                         {selectedApproval.blocked_downstream_nodes.map((node) => (
                           <span
                             key={node}
-                            className="rounded bg-amber-300/[0.06] px-2 py-1 font-mono text-[9px] text-amber-100"
+                            className="rounded bg-[#fff8c5] px-2 py-1 font-mono text-[9px] text-[#9a6700]"
                           >
                             {node}
                           </span>
@@ -3510,36 +3508,36 @@ export default function Home() {
                       </div>
                     </div>
                     <div className="mt-4">
-                      <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">
+                      <p className="text-[9px] font-semibold uppercase tracking-wider text-[#59636e]">
                         Validation evidence
                       </p>
                       {currentApprovalEvidence ? (
                         <>
                           <div className="mt-2 grid gap-2 sm:grid-cols-3">
-                            <div className="rounded bg-black/15 p-2">
-                              <p className="text-[9px] text-slate-600">High-risk findings</p>
-                              <p className="mt-1 text-sm font-semibold text-rose-200">
+                            <div className="rounded bg-[#f6f8fa] p-2">
+                              <p className="text-[9px] text-[#656d76]">High-risk findings</p>
+                              <p className="mt-1 text-sm font-semibold text-[#cf222e]">
                                 {currentApprovalEvidence.summary.high_risk_findings}
                               </p>
                             </div>
-                            <div className="rounded bg-black/15 p-2">
-                              <p className="text-[9px] text-slate-600">Fact pairs checked</p>
-                              <p className="mt-1 text-sm font-semibold text-slate-200">
+                            <div className="rounded bg-[#f6f8fa] p-2">
+                              <p className="text-[9px] text-[#656d76]">Fact pairs checked</p>
+                              <p className="mt-1 text-sm font-semibold text-[#1f2328]">
                                 {currentApprovalEvidence.summary.cross_fact_pairs_checked}
                               </p>
                             </div>
-                            <div className="rounded bg-black/15 p-2">
-                              <p className="text-[9px] text-slate-600">Fan-out pairs</p>
-                              <p className="mt-1 text-sm font-semibold text-amber-200">
+                            <div className="rounded bg-[#f6f8fa] p-2">
+                              <p className="text-[9px] text-[#656d76]">Fan-out pairs</p>
+                              <p className="mt-1 text-sm font-semibold text-[#9a6700]">
                                 {currentApprovalEvidence.summary.fanout_pairs}
                               </p>
                             </div>
                           </div>
-                          <div className="mt-3 rounded-lg border border-rose-300/15 bg-rose-300/[0.03] p-3">
+                          <div className="mt-3 rounded-lg border border-[#ff8182]/50 bg-[#ffebe9] p-3">
                             <p className="text-[10px] font-semibold text-rose-100">
                               Why the workflow paused
                             </p>
-                            <p className="mt-1 text-[10px] leading-5 text-slate-400">
+                            <p className="mt-1 text-[10px] leading-5 text-[#59636e]">
                               This is a data-model safety warning, not a backend error.
                               Diagnostic joins between raw fact tables can multiply rows
                               and inflate measures. These checks are not proposed model
@@ -3555,14 +3553,14 @@ export default function Home() {
                                 return (
                                   <div
                                     key={finding.id}
-                                    className="rounded bg-black/20 p-2"
+                                    className="rounded bg-[#f6f8fa] p-2"
                                   >
-                                    <p className="text-[10px] font-medium text-slate-200">
+                                    <p className="text-[10px] font-medium text-[#1f2328]">
                                       {simulation
                                         ? `${simulation.left_table} (${simulation.left_fact}) × ${simulation.right_table} (${simulation.right_fact})`
                                         : `${finding.left_fact ?? "Fact"} × ${finding.right_fact ?? "fact"}`}
                                     </p>
-                                    <p className="mt-1 text-[9px] leading-4 text-slate-400">
+                                    <p className="mt-1 text-[9px] leading-4 text-[#59636e]">
                                       {finding.message}
                                       {simulation &&
                                         ` Joined on ${simulation.join_columns.join(" + ")}, ${simulation.input_row_count.toLocaleString()} ${simulation.left_table} rows and ${simulation.right_input_row_count.toLocaleString()} ${simulation.right_table} rows produced ${simulation.joined_row_count.toLocaleString()} joined rows (${simulation.fan_out_ratio ?? "n/a"}×).`}
@@ -3571,7 +3569,7 @@ export default function Home() {
                                       (measure) => (
                                         <p
                                           key={`${finding.id}-${measure.left_measure}-${measure.right_measure}`}
-                                          className="mt-1 text-[9px] text-amber-100/80"
+                                          className="mt-1 text-[9px] text-[#9a6700]"
                                         >
                                           Measure totals changed:{" "}
                                           {measure.left_measure}{" "}
@@ -3604,14 +3602,14 @@ export default function Home() {
                             </div>
                             <a
                               href="#join-model-validation"
-                              className="mt-3 inline-flex text-[10px] font-medium text-blue-200 underline decoration-blue-200/30 underline-offset-2 hover:text-blue-100"
+                              className="mt-3 inline-flex text-[10px] font-medium text-[#1f2328] underline decoration-[#8c959f] underline-offset-2 hover:text-[#1f2328]"
                             >
                               View all join validation details
                             </a>
                           </div>
                         </>
                       ) : (
-                        <p className="mt-2 text-[10px] text-slate-500">
+                        <p className="mt-2 text-[10px] text-[#59636e]">
                           {selectedApproval.artifact_id
                             ? "Loading the persisted validation artifact…"
                             : "No validation artifact is attached."}
@@ -3620,8 +3618,8 @@ export default function Home() {
                     </div>
 
                     {selectedApproval.status === "pending" && (
-                      <div className="mt-4 space-y-2 border-t border-white/[0.06] pt-3">
-                        <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">
+                      <div className="mt-4 space-y-2 border-t border-[#d8dee4] pt-3">
+                        <p className="text-[9px] font-semibold uppercase tracking-wider text-[#59636e]">
                           Recommended: {selectedApproval.proposed_action.replaceAll("_", " ")}
                         </p>
                         <div className="flex flex-wrap gap-2">
@@ -3631,7 +3629,7 @@ export default function Home() {
                             onClick={() =>
                               void submitApprovalDecision(selectedApproval, "approve")
                             }
-                            className="rounded-md bg-emerald-500/15 px-3 py-2 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+                            className="rounded-md bg-[#dafbe1] px-3 py-2 text-[10px] font-medium text-[#1a7f37] hover:bg-[#aceebb] disabled:opacity-50"
                           >
                             Approve
                           </button>
@@ -3641,7 +3639,7 @@ export default function Home() {
                             onClick={() =>
                               void submitApprovalDecision(selectedApproval, "reject")
                             }
-                            className="rounded-md bg-rose-500/10 px-3 py-2 text-[10px] font-medium text-rose-200 hover:bg-rose-500/20 disabled:opacity-50"
+                            className="rounded-md bg-[#ffebe9] px-3 py-2 text-[10px] font-medium text-[#cf222e] hover:bg-[#ffcecb] disabled:opacity-50"
                           >
                             Reject & re-evaluate
                           </button>
@@ -3649,7 +3647,7 @@ export default function Home() {
                             type="button"
                             disabled={approvalBusy}
                             onClick={() => void cancelApprovalRun(selectedApproval)}
-                            className="rounded-md border border-white/10 px-3 py-2 text-[10px] text-slate-400 hover:bg-white/5 disabled:opacity-50"
+                            className="rounded-md border border-[#d0d7de] px-3 py-2 text-[10px] text-[#59636e] hover:bg-[#eaeef2] disabled:opacity-50"
                           >
                             Cancel run
                           </button>
@@ -3658,13 +3656,13 @@ export default function Home() {
                           {selectedApproval.alternatives.map((alternative) => (
                             <div
                               key={alternative.id}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded bg-black/15 p-2"
+                              className="flex flex-wrap items-center justify-between gap-2 rounded bg-[#f6f8fa] p-2"
                             >
                               <div className="min-w-0 flex-1">
-                                <p className="text-[10px] text-slate-300">
+                                <p className="text-[10px] text-[#24292f]">
                                   {alternative.label}
                                 </p>
-                                <p className="mt-1 text-[9px] leading-4 text-slate-600">
+                                <p className="mt-1 text-[9px] leading-4 text-[#656d76]">
                                   {alternative.impact}
                                 </p>
                               </div>
@@ -3678,7 +3676,7 @@ export default function Home() {
                                     alternative.id,
                                   )
                                 }
-                                className="rounded border border-blue-300/15 px-2 py-1.5 text-[9px] text-blue-200 hover:bg-blue-300/[0.06] disabled:opacity-50"
+                                className="rounded border border-[#d0d7de] px-2 py-1.5 text-[9px] text-[#1f2328] hover:bg-[#eaeef2] disabled:opacity-50"
                               >
                                 Choose alternative
                               </button>
@@ -3689,7 +3687,7 @@ export default function Home() {
                     )}
                   </div>
                 ) : (
-                  <p className="rounded-lg border border-dashed border-white/10 px-3 py-5 text-center text-xs text-slate-500">
+                  <p className="rounded-lg border border-dashed border-[#d0d7de] px-3 py-5 text-center text-xs text-[#59636e]">
                     Approval details appear here when a risk policy creates a review request.
                   </p>
                 )}
@@ -3697,15 +3695,15 @@ export default function Home() {
             </section>
             <section
               id="join-model-validation"
-              className="scroll-mt-24 rounded-2xl border border-white/10 bg-[#101827] p-5 sm:p-6"
+              className="scroll-mt-24 rounded-2xl border border-[#d0d7de] bg-white p-5 sm:p-6"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#59636e]">
                     Phase 6 · DuckDB join simulations
                   </p>
                   <h2 className="mt-2 text-lg font-semibold">Join & Model Validation</h2>
-                  <p className="mt-1 max-w-2xl text-[10px] leading-5 text-slate-500">
+                  <p className="mt-1 max-w-2xl text-[10px] leading-5 text-[#59636e]">
                     Real read-only DuckDB checks compare verified dimension joins and
                     diagnostic raw independent-fact joins. Fan-out above one is evidence
                     to interpret against grain, not an automatic failure.
@@ -3713,10 +3711,10 @@ export default function Home() {
                 </div>
                 <span className={`rounded-md border px-2 py-1 text-[10px] capitalize ${
                   joinValidation?.status === "high_risk_findings"
-                    ? "border-rose-300/20 bg-rose-300/[0.04] text-rose-200"
+                    ? "border-[#ff8182]/50 bg-[#ffebe9] text-[#cf222e]"
                     : joinValidation?.status === "passed"
-                      ? "border-emerald-300/20 bg-emerald-300/[0.04] text-emerald-200"
-                      : "border-amber-300/20 bg-amber-300/[0.04] text-amber-200"
+                      ? "border-[#aceebb] bg-[#dafbe1] text-[#1a7f37]"
+                      : "border-[#d4a72c]/50 bg-[#fff8c5] text-[#9a6700]"
                 }`}>
                   {joinValidation?.status.replaceAll("_", " ") ?? "Awaiting run"}
                 </span>
@@ -3732,36 +3730,36 @@ export default function Home() {
                       ["M:N pairs", joinValidation.summary.many_to_many_pairs],
                       ["Fan-out pairs", joinValidation.summary.fanout_pairs],
                     ].map(([label, value]) => (
-                      <div key={label} className="rounded-lg border border-white/[0.06] bg-[#0b1220] p-2.5">
-                        <p className="text-[9px] text-slate-500">{label}</p>
+                      <div key={label} className="rounded-lg border border-[#d8dee4] bg-[#f6f8fa] p-2.5">
+                        <p className="text-[9px] text-[#59636e]">{label}</p>
                         <p className={`mt-1 text-sm font-semibold ${
-                          label === "High risk" && value ? "text-rose-200" : "text-slate-200"
+                          label === "High risk" && value ? "text-[#cf222e]" : "text-[#1f2328]"
                         }`}>{value}</p>
                       </div>
                     ))}
                   </div>
                   <div className="mt-5">
-                    <h3 className="mb-2 text-xs font-semibold text-slate-200">
+                    <h3 className="mb-2 text-xs font-semibold text-[#1f2328]">
                       Verified dimension joins
                     </h3>
                     <div className="space-y-2">
                       {joinValidation.direct_relationship_checks.map((check) => (
                         <details
                           key={check.id}
-                          className="rounded-lg border border-white/[0.06] bg-[#0b1220] px-3 py-2.5"
+                          className="rounded-lg border border-[#d8dee4] bg-[#f6f8fa] px-3 py-2.5"
                         >
-                          <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-[10px] text-slate-300">
+                          <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-[10px] text-[#24292f]">
                             <span className="font-mono">{check.child_table} → {check.parent_table}</span>
-                            <span className="rounded bg-blue-300/[0.06] px-1.5 py-1 text-blue-200">
+                            <span className="rounded bg-[#eaeef2] px-1.5 py-1 text-[#1f2328]">
                               {check.expected_cardinality} · child-to-parent fan-out{" "}
                               {check.child_to_parent_fan_out_ratio ?? "n/a"}
                             </span>
                             <span className={`ml-auto capitalize ${
-                              check.risk_level === "high" ? "text-rose-200" :
-                              check.risk_level === "medium" ? "text-amber-200" : "text-emerald-200"
+                              check.risk_level === "high" ? "text-[#cf222e]" :
+                              check.risk_level === "medium" ? "text-[#9a6700]" : "text-[#1a7f37]"
                             }`}>{check.risk_level}</span>
                           </summary>
-                          <div className="mt-2 grid gap-2 border-t border-white/[0.06] pt-2 text-[9px] text-slate-500 sm:grid-cols-2 xl:grid-cols-4">
+                          <div className="mt-2 grid gap-2 border-t border-[#d8dee4] pt-2 text-[9px] text-[#59636e] sm:grid-cols-2 xl:grid-cols-4">
                             <span>Parent key unique: {check.parent_is_unique ? "yes" : "no"}</span>
                             <span>Matching child rows: {check.matching_child_rows.toLocaleString()}</span>
                             <span>Unmatched child rows: {check.unmatched_child_rows.toLocaleString()}</span>
@@ -3769,10 +3767,10 @@ export default function Home() {
                             <span className="sm:col-span-2 xl:col-span-4">{check.risk_summary}</span>
                           </div>
                           <details className="mt-2">
-                            <summary className="cursor-pointer text-[9px] text-blue-200">
+                            <summary className="cursor-pointer text-[9px] text-[#1f2328]">
                               Executed DuckDB SQL
                             </summary>
-                            <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-black/20 p-2 text-[9px] leading-4 text-slate-400">
+                            <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-[#f6f8fa] p-2 text-[9px] leading-4 text-[#59636e]">
                               {check.sql}
                             </pre>
                           </details>
@@ -3781,28 +3779,28 @@ export default function Home() {
                     </div>
                   </div>
                   <div className="mt-5">
-                    <h3 className="mb-2 text-xs font-semibold text-slate-200">
+                    <h3 className="mb-2 text-xs font-semibold text-[#1f2328]">
                       Diagnostic raw fact-pair simulations
                     </h3>
                     <div className="space-y-2">
                       {joinValidation.cross_fact_simulations.map((simulation) => (
                         <details
                           key={simulation.id}
-                          className="rounded-lg border border-white/[0.06] bg-[#0b1220] px-3 py-2.5"
+                          className="rounded-lg border border-[#d8dee4] bg-[#f6f8fa] px-3 py-2.5"
                         >
-                          <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-[10px] text-slate-300">
+                          <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-[10px] text-[#24292f]">
                             <span className="font-mono">{simulation.left_table} × {simulation.right_table}</span>
-                            <span className="rounded bg-white/5 px-1.5 py-1 text-slate-400">
+                            <span className="rounded bg-[#eaeef2] px-1.5 py-1 text-[#59636e]">
                               {simulation.join_columns.join(" + ")}
                             </span>
                             <span className={`ml-auto capitalize ${
-                              simulation.risk_level === "high" ? "text-rose-200" :
-                              simulation.risk_level === "medium" ? "text-amber-200" : "text-emerald-200"
+                              simulation.risk_level === "high" ? "text-[#cf222e]" :
+                              simulation.risk_level === "medium" ? "text-[#9a6700]" : "text-[#1a7f37]"
                             }`}>
                               {simulation.risk_level} · {simulation.fan_out_ratio ?? "n/a"}×
                             </span>
                           </summary>
-                          <div className="mt-2 grid gap-2 border-t border-white/[0.06] pt-2 text-[9px] text-slate-500 sm:grid-cols-2 xl:grid-cols-4">
+                          <div className="mt-2 grid gap-2 border-t border-[#d8dee4] pt-2 text-[9px] text-[#59636e] sm:grid-cols-2 xl:grid-cols-4">
                             <span>{simulation.left_table} input: {simulation.input_row_count.toLocaleString()}</span>
                             <span>{simulation.right_table} input: {simulation.right_input_row_count.toLocaleString()}</span>
                             <span>Joined rows: {simulation.joined_row_count.toLocaleString()}</span>
@@ -3812,7 +3810,7 @@ export default function Home() {
                             <span className="sm:col-span-2 xl:col-span-4">{simulation.risk_summary}</span>
                           </div>
                           {simulation.measure_reconciliation.map((measure, index) => (
-                            <p key={`${simulation.id}-measure-${index}`} className="mt-2 text-[9px] text-slate-400">
+                            <p key={`${simulation.id}-measure-${index}`} className="mt-2 text-[9px] text-[#59636e]">
                               {measure.left_measure}: {measure.left_source_total ?? "n/a"} → {measure.left_joined_total ?? "n/a"}
                               {measure.left_measure_changed ? " (changed)" : ""}
                               {" · "}
@@ -3821,10 +3819,10 @@ export default function Home() {
                             </p>
                           ))}
                           <details className="mt-2">
-                            <summary className="cursor-pointer text-[9px] text-blue-200">
+                            <summary className="cursor-pointer text-[9px] text-[#1f2328]">
                               Executed DuckDB SQL
                             </summary>
-                            <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-black/20 p-2 text-[9px] leading-4 text-slate-400">
+                            <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-[#f6f8fa] p-2 text-[9px] leading-4 text-[#59636e]">
                               {simulation.sql}
                             </pre>
                           </details>
@@ -3832,33 +3830,33 @@ export default function Home() {
                       ))}
                     </div>
                   </div>
-                  <p className="mt-4 text-[9px] leading-4 text-slate-600">
+                  <p className="mt-4 text-[9px] leading-4 text-[#656d76]">
                     Source: {joinValidation.source} · diagnostic raw-fact joins are not
                     proposed model relationships · generated SQL was not executed against SQL Server.
                   </p>
                 </>
               ) : (
-                <p className="mt-4 rounded-lg border border-dashed border-white/10 px-3 py-5 text-center text-xs text-slate-500">
+                <p className="mt-4 rounded-lg border border-dashed border-[#d0d7de] px-3 py-5 text-center text-xs text-[#59636e]">
                   Start a run to inspect persisted join-cardinality and measure-reconciliation evidence.
                 </p>
               )}
             </section>
             <section
               id="sql-exports"
-              className="scroll-mt-24 rounded-2xl border border-white/10 bg-[#101827] p-5 sm:p-6"
+              className="scroll-mt-24 rounded-2xl border border-[#d0d7de] bg-white p-5 sm:p-6"
             >
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#59636e]">
                     Phase 7 · SQL generation and export
                   </p>
                   <h2 className="mt-2 text-lg font-semibold">SQL &amp; exports</h2>
-                  <p className="mt-1 max-w-2xl text-[10px] leading-5 text-slate-500">
+                  <p className="mt-1 max-w-2xl text-[10px] leading-5 text-[#59636e]">
                     Edit generated assets, validate SQL against the static T-SQL
                     contract, and reconcile source measures with read-only DuckDB checks.
                   </p>
                 </div>
-                <span className="rounded-md border border-amber-300/20 bg-amber-300/[0.04] px-2.5 py-1.5 text-[10px] font-medium text-amber-200">
+                <span className="rounded-md border border-[#d4a72c]/50 bg-[#fff8c5] px-2.5 py-1.5 text-[10px] font-medium text-[#9a6700]">
                   Generated (Not Executed on Live SQL Server)
                 </span>
               </div>
@@ -3875,8 +3873,8 @@ export default function Home() {
                     onClick={() => setSelectedSqlAsset(assetName)}
                     className={`rounded-md border px-2.5 py-1.5 font-mono text-[9px] transition ${
                       selectedSqlAsset === assetName
-                        ? "border-blue-300/30 bg-blue-300/10 text-blue-100"
-                        : "border-white/10 text-slate-400 hover:bg-white/[0.04]"
+                        ? "border-[#1f2328] bg-[#1f2328] text-white"
+                        : "border-[#d0d7de] bg-white text-[#59636e] hover:bg-[#f6f8fa] hover:text-[#1f2328]"
                     }`}
                   >
                     {assetName}
@@ -3887,7 +3885,7 @@ export default function Home() {
                     type="button"
                     disabled={sqlValidationBusy || !modelArtifact}
                     onClick={() => void validateSqlAssets()}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-blue-300/20 bg-blue-300/10 px-3 py-1.5 text-[10px] text-blue-100 hover:bg-blue-300/15 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#d0d7de] bg-[#f6f8fa] px-3 py-1.5 text-[10px] text-[#1f2328] hover:bg-[#eaeef2] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <RefreshCw size={12} className={sqlValidationBusy ? "animate-spin" : ""} />
                     {sqlValidationBusy ? "Validating..." : "Validate & save SQL"}
@@ -3895,7 +3893,7 @@ export default function Home() {
                   {selectedAssetArtifact && (
                     <a
                       href={`${API_BASE_URL}/api/artifacts/${selectedAssetArtifact.id}/download`}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-white/10 px-3 py-1.5 text-[10px] text-slate-300 hover:bg-white/[0.04]"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[#d0d7de] px-3 py-1.5 text-[10px] text-[#24292f] hover:bg-[#f6f8fa]"
                     >
                       <Download size={12} /> Download file
                     </a>
@@ -3903,17 +3901,17 @@ export default function Home() {
                   {modelArtifact && (
                     <a
                       href={`${API_BASE_URL}/api/models/${modelArtifact.id}/export`}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-emerald-300/20 bg-emerald-300/[0.06] px-3 py-1.5 text-[10px] text-emerald-200 hover:bg-emerald-300/10"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[#aceebb] bg-[#dafbe1] px-3 py-1.5 text-[10px] text-[#1a7f37] hover:bg-[#aceebb]"
                     >
                       <Download size={12} /> Download ZIP
                     </a>
                   )}
                 </div>
               </div>
-              <div className="mt-3 overflow-hidden rounded-xl border border-white/10">
+              <div className="mt-3 overflow-hidden rounded-xl border border-[#d0d7de]">
                 <MonacoEditor
                   height="520px"
-                  theme="vs-dark"
+                  theme="light"
                   language={
                     selectedSqlAsset.endsWith(".json")
                       ? "json"
@@ -3939,35 +3937,35 @@ export default function Home() {
                 />
               </div>
               {!modelArtifact && (
-                <p className="mt-3 rounded-lg border border-dashed border-white/10 px-3 py-3 text-center text-xs text-slate-500">
+                <p className="mt-3 rounded-lg border border-dashed border-[#d0d7de] px-3 py-3 text-center text-xs text-[#59636e]">
                   Complete a workflow run to generate model SQL and exports.
                 </p>
               )}
               {sqlValidationError && (
-                <p role="alert" className="mt-3 text-xs text-rose-200">
+                <p role="alert" className="mt-3 text-xs text-[#cf222e]">
                   {sqlValidationError}
                 </p>
               )}
               {sqlValidationStatus && (
-                <div className="mt-4 rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
+                <div className="mt-4 rounded-lg border border-[#d8dee4] bg-[#f6f8fa] p-3">
                   <div className="flex flex-wrap items-center gap-3 text-[10px]">
-                    <span className="font-semibold uppercase tracking-wider text-slate-500">
+                    <span className="font-semibold uppercase tracking-wider text-[#59636e]">
                       Validation
                     </span>
-                    <span className="capitalize text-slate-200">{sqlValidationStatus}</span>
-                    <span className="text-slate-500">
+                    <span className="capitalize text-[#1f2328]">{sqlValidationStatus}</span>
+                    <span className="text-[#59636e]">
                       Static T-SQL: {String(staticValidation?.status ?? "unknown")}
                     </span>
-                    <span className="text-slate-500">
+                    <span className="text-[#59636e]">
                       Local DuckDB: {String(duckdbReconciliation?.status ?? "unknown")}
                     </span>
                   </div>
-                  <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words text-[9px] leading-4 text-slate-400">
+                  <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words text-[9px] leading-4 text-[#59636e]">
                     {JSON.stringify(sqlValidationReport, null, 2)}
                   </pre>
                 </div>
               )}
-              <p className="mt-3 text-[9px] leading-4 text-slate-600">
+              <p className="mt-3 text-[9px] leading-4 text-[#656d76]">
                 T-SQL is parsed statically; reconciliation queries run read-only against
                 the embedded DuckDB sample. No generated SQL is executed on SQL Server.
               </p>
@@ -3975,21 +3973,21 @@ export default function Home() {
           </section>
 
           <aside id="workflow-runs" ref={workflowRef} className="scroll-mt-24 space-y-6">
-            <div className="rounded-2xl border border-white/10 bg-[#101827] p-5 sm:p-6">
+            <div className="rounded-2xl border border-[#d0d7de] bg-white p-5 sm:p-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#59636e]">
                     Workflow run
                   </p>
                   <h2 className="mt-2 text-lg font-semibold">Discovery spine</h2>
                 </div>
-                <Activity className="text-blue-300" size={18} />
+                <Activity className="text-[#1f2328]" size={18} />
               </div>
-              <div className="mt-4 rounded-lg border border-white/10 bg-[#0b1220] px-3 py-2.5">
-                <p className="text-[10px] uppercase tracking-wider text-slate-600">Run ID</p>
-                <p className="mt-1 break-all font-mono text-xs text-slate-300">{runId ?? "No run started"}</p>
+              <div className="mt-4 rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-2.5">
+                <p className="text-[10px] uppercase tracking-wider text-[#656d76]">Run ID</p>
+                <p className="mt-1 break-all font-mono text-xs text-[#24292f]">{runId ?? "No run started"}</p>
               </div>
-              <div className="workflow-canvas mt-4 h-[330px] overflow-hidden rounded-xl border border-white/10 bg-[#0b1220]">
+              <div className="workflow-canvas mt-4 h-[330px] overflow-hidden rounded-xl border border-[#d0d7de] bg-[#f6f8fa]">
                 <ReactFlow
                   nodes={flowNodes}
                   edges={edges}
@@ -4002,7 +4000,7 @@ export default function Home() {
                   onEdgeClick={(_, edge) => selectWorkflowEdge(edge)}
                   onPaneClick={() => setInspectorSelection(null)}
                 >
-                  <Background color="#253247" gap={20} size={1} />
+                  <Background color="#d0d7de" gap={20} size={1} />
                   <Controls position="bottom-left" />
                   <MiniMap
                     position="bottom-right"
@@ -4012,35 +4010,35 @@ export default function Home() {
                     nodeColor={(node) => {
                       const status = (node.data as WorkflowNodeData).status;
                       return status === "completed"
-                        ? "#34d399"
+                        ? "#1a7f37"
                         : status === "running"
-                          ? "#60a5fa"
+                          ? "#1f2328"
                           : status === "waiting_for_approval" || status === "warning"
-                            ? "#fbbf24"
+                            ? "#bf8700"
                           : status === "failed"
-                            ? "#f87171"
-                            : "#475569";
+                            ? "#cf222e"
+                            : "#8c959f";
                     }}
-                    maskColor="rgb(9 14 26 / 70%)"
+                    maskColor="rgb(246 248 250 / 75%)"
                   />
                 </ReactFlow>
               </div>
-              <div className="mt-3 flex flex-wrap gap-4 text-[10px] text-slate-500">
-                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-slate-600" />Not started</span>
-                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-blue-400" />Running</span>
-                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-emerald-400" />Completed</span>
-                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-amber-400" />Warning / approval</span>
+              <div className="mt-3 flex flex-wrap gap-4 text-[10px] text-[#59636e]">
+                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-[#656d76]" />Not started</span>
+                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-[#1f2328]" />Running</span>
+                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-[#1a7f37]" />Completed</span>
+                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-[#bf8700]" />Warning / approval</span>
                 <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-amber-700" />Blocked</span>
-                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-red-400" />Failed</span>
+                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-[#cf222e]" />Failed</span>
               </div>
               {runStatus && (
-                <div className="mt-5 flex items-center justify-between border-t border-white/10 pt-4 text-xs">
-                  <span className="text-slate-500">Run status</span>
+                <div className="mt-5 flex items-center justify-between border-t border-[#d0d7de] pt-4 text-xs">
+                  <span className="text-[#59636e]">Run status</span>
                   <span className={`font-medium ${
-                    runStatus === "completed" ? "text-emerald-300" :
-                    runStatus === "failed" ? "text-red-300" :
-                    runStatus === "waiting_for_approval" ? "text-amber-200" :
-                    runStatus === "cancelled" ? "text-slate-500" : "text-blue-300"
+                    runStatus === "completed" ? "text-[#1a7f37]" :
+                    runStatus === "failed" ? "text-[#cf222e]" :
+                    runStatus === "waiting_for_approval" ? "text-[#9a6700]" :
+                    runStatus === "cancelled" ? "text-[#59636e]" : "text-[#1f2328]"
                   }`}>{runStatus.replaceAll("_", " ")}</span>
                 </div>
               )}
@@ -4051,7 +4049,7 @@ export default function Home() {
                       type="button"
                       onClick={() => void cancelCurrentRun()}
                       disabled={runActionBusy}
-                      className="rounded-lg border border-red-400/20 bg-red-400/10 px-3 py-2 text-xs font-medium text-red-200 transition hover:bg-red-400/20 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="rounded-lg border border-[#ff8182]/50 bg-[#ffebe9] px-3 py-2 text-xs font-medium text-[#cf222e] transition hover:bg-[#ffcecb] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       Cancel run
                     </button>
@@ -4061,21 +4059,21 @@ export default function Home() {
                       type="button"
                       onClick={() => void retryFailedNode()}
                       disabled={runActionBusy}
-                      className="rounded-lg border border-blue-400/20 bg-blue-400/10 px-3 py-2 text-xs font-medium text-blue-200 transition hover:bg-blue-400/20 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-2 text-xs font-medium text-[#1f2328] transition hover:bg-[#09090b] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       Retry {failedNode.data.label}
                     </button>
                   )}
                   {runActionMessage && (
-                    <p className="text-xs text-slate-400" role="status">
+                    <p className="text-xs text-[#59636e]" role="status">
                       {runActionMessage}
                     </p>
                   )}
                 </div>
               )}
               {artifacts.length > 0 && (
-                <div className="mt-4 border-t border-white/10 pt-4">
-                  <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                <div className="mt-4 border-t border-[#d0d7de] pt-4">
+                  <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[#59636e]">
                     Persisted artifacts
                   </p>
                   <div className="space-y-2">
@@ -4087,9 +4085,9 @@ export default function Home() {
                           const producer = nodes.find((node) => node.id === artifact.producer_node);
                           if (producer) selectWorkflowNode(producer);
                         }}
-                        className="flex items-center gap-2 font-mono text-xs text-slate-300 hover:text-blue-200"
+                        className="flex items-center gap-2 font-mono text-xs text-[#24292f] hover:text-[#1f2328]"
                       >
-                        <ScrollText size={13} className="text-blue-300" />
+                        <ScrollText size={13} className="text-[#1f2328]" />
                         {artifact.name}
                       </button>
                     ))}
@@ -4098,28 +4096,28 @@ export default function Home() {
               )}
             </div>
 
-            <div className="rounded-2xl border border-white/10 bg-[#101827] p-5 sm:p-6">
+            <div className="rounded-2xl border border-[#d0d7de] bg-white p-5 sm:p-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#59636e]">
                     Event stream
                   </p>
                   <h2 className="mt-2 text-lg font-semibold">Backend activity</h2>
                 </div>
-                <span className="size-2 rounded-full bg-slate-600" />
+                <span className="size-2 rounded-full bg-[#656d76]" />
               </div>
               <div className="mt-4 max-h-[280px] space-y-2 overflow-auto">
                 {activity.length === 0 && (
-                  <p className="rounded-lg border border-dashed border-white/10 px-3 py-5 text-center text-xs text-slate-600">
+                  <p className="rounded-lg border border-dashed border-[#d0d7de] px-3 py-5 text-center text-xs text-[#656d76]">
                     Start a run to view persisted workflow events.
                   </p>
                 )}
                 {[...activity].reverse().map((event, index) => (
-                  <div key={`${event.type}-${index}`} className="rounded-lg bg-[#0b1220] px-3 py-2.5">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">
+                  <div key={`${event.type}-${index}`} className="rounded-lg bg-[#f6f8fa] px-3 py-2.5">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[#1f2328]">
                       {event.type.replaceAll("_", " ")}
                     </p>
-                    <p className="mt-1 text-xs text-slate-400">
+                    <p className="mt-1 text-xs text-[#59636e]">
                       {String(event.payload.summary ?? event.payload.node_id ?? event.payload.name ?? event.payload.status ?? "")}
                     </p>
                   </div>
@@ -4133,19 +4131,19 @@ export default function Home() {
       {inspectorSelection && (
         <aside
           aria-label="Agent inspector"
-          className="fixed bottom-4 right-4 top-4 z-40 flex w-[min(460px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0d1523] shadow-2xl shadow-black/60"
+          className="fixed bottom-4 right-4 top-4 z-40 flex w-[min(460px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-[#d0d7de] bg-white shadow-2xl shadow-black/15"
         >
-          <div className="flex items-start justify-between border-b border-white/10 px-5 py-4">
+          <div className="flex items-start justify-between border-b border-[#d0d7de] px-5 py-4">
             <div className="min-w-0">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-blue-300">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#1f2328]">
                 {inspectorSelection.kind === "node" ? "Agent / task inspector" : "Artifact handoff"}
               </p>
-              <h2 className="mt-1 truncate text-sm font-semibold text-slate-100">
+              <h2 className="mt-1 truncate text-sm font-semibold text-[#1f2328]">
                 {inspectorSelection.kind === "node"
                   ? inspectorNode?.data.label ?? inspectorSelection.label
                   : `${nodes.find((node) => node.id === inspectorSelection.source)?.data.label ?? inspectorSelection.source} → ${nodes.find((node) => node.id === inspectorSelection.target)?.data.label ?? inspectorSelection.target}`}
               </h2>
-              <p className="mt-1 text-[10px] text-slate-500">
+              <p className="mt-1 text-[10px] text-[#59636e]">
                 {inspectorSelection.kind === "node"
                   ? `Node ID: ${inspectorSelection.id}`
                   : `Edge ID: ${inspectorSelection.id}`}
@@ -4155,12 +4153,12 @@ export default function Home() {
               type="button"
               aria-label="Close agent inspector"
               onClick={() => setInspectorSelection(null)}
-              className="rounded-lg p-2 text-slate-400 hover:bg-white/5 hover:text-white"
+              className="rounded-lg p-2 text-[#59636e] hover:bg-[#eaeef2] hover:text-[#1f2328]"
             >
               <PanelRightClose size={16} />
             </button>
           </div>
-          <div role="tablist" aria-label="Inspector details" className="grid grid-cols-4 border-b border-white/10 px-3">
+          <div role="tablist" aria-label="Inspector details" className="grid grid-cols-4 border-b border-[#d0d7de] px-3">
             {inspectorTabs.map((tab) => (
               <button
                 type="button"
@@ -4170,8 +4168,8 @@ export default function Home() {
                 onClick={() => setInspectorTab(tab)}
                 className={`border-b-2 px-2 py-3 text-[11px] transition ${
                   inspectorTab === tab
-                    ? "border-blue-400 text-blue-200"
-                    : "border-transparent text-slate-500 hover:text-slate-300"
+                    ? "border-[#1f2328] text-[#1f2328]"
+                    : "border-transparent text-[#59636e] hover:text-[#24292f]"
                 }`}
               >
                 {tab}
@@ -4180,7 +4178,7 @@ export default function Home() {
           </div>
           <div className="min-h-0 flex-1 overflow-auto p-5">
             {inspectorError && (
-              <p role="alert" className="mb-3 flex items-center gap-2 text-xs text-red-300">
+              <p role="alert" className="mb-3 flex items-center gap-2 text-xs text-[#cf222e]">
                 <CircleAlert size={14} /> {inspectorError}
               </p>
             )}
@@ -4188,8 +4186,8 @@ export default function Home() {
               <div className="space-y-4">
                 {inspectorNodeId === "workflow_start" || inspectorNodeId === "validate_scope" ? (
                   <div>
-                    <p className="mb-2 text-xs font-medium text-slate-300">Run configuration</p>
-                    <pre className="overflow-auto rounded-lg border border-white/10 bg-[#080e18] p-3 text-[10px] leading-5 text-slate-400">
+                    <p className="mb-2 text-xs font-medium text-[#24292f]">Run configuration</p>
+                    <pre className="overflow-auto rounded-lg border border-[#d0d7de] bg-[#f6f8fa] p-3 text-[10px] leading-5 text-[#59636e]">
                       {JSON.stringify({
                         run_id: runId,
                         scope_preset: preset,
@@ -4201,14 +4199,14 @@ export default function Home() {
                 ) : inspectorInput ? (
                   <ArtifactPanel title="Upstream artifact" artifact={inspectorInput} />
                 ) : (
-                  <p className="rounded-lg border border-dashed border-white/10 p-4 text-xs leading-5 text-slate-500">
+                  <p className="rounded-lg border border-dashed border-[#d0d7de] p-4 text-xs leading-5 text-[#59636e]">
                     {inspectorLoading ? "Loading upstream artifact…" : "No persisted upstream artifact is available for this node yet."}
                   </p>
                 )}
                 {inspectorSelection.kind === "edge" && (
-                  <div className="rounded-lg border border-blue-400/20 bg-blue-400/[0.04] p-3">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">Handoff contract</p>
-                    <p className="mt-2 text-xs leading-5 text-slate-400">
+                  <div className="rounded-lg border border-[#d0d7de] bg-[#f6f8fa] p-3">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[#1f2328]">Handoff contract</p>
+                    <p className="mt-2 text-xs leading-5 text-[#59636e]">
                       This edge carries the persisted output artifact from its source node to its target node. Select Output to inspect the exact artifact payload.
                     </p>
                   </div>
@@ -4220,45 +4218,45 @@ export default function Home() {
                 <div>
                   <div className="mb-3 flex items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-medium text-slate-200">{inspectorOutput.name}</p>
-                      <p className="mt-1 text-[10px] text-slate-500">
+                      <p className="truncate text-xs font-medium text-[#1f2328]">{inspectorOutput.name}</p>
+                      <p className="mt-1 text-[10px] text-[#59636e]">
                         v{inspectorOutput.version} · {inspectorOutput.producer_node}
                       </p>
                     </div>
                     <a
                       href={`${API_BASE_URL}/api/artifacts/${inspectorOutput.id}/download`}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-white/10 px-2 py-1.5 text-[10px] text-slate-300 hover:bg-white/5"
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[#d0d7de] px-2 py-1.5 text-[10px] text-[#24292f] hover:bg-[#eaeef2]"
                     >
                       <Download size={12} /> Download
                     </a>
                   </div>
-                  <p className="mb-2 text-[10px] text-slate-600">Artifact ID: {inspectorOutput.id}</p>
-                  <pre className="max-h-[65vh] overflow-auto rounded-lg border border-white/10 bg-[#080e18] p-3 text-[10px] leading-5 text-slate-300">
+                  <p className="mb-2 text-[10px] text-[#656d76]">Artifact ID: {inspectorOutput.id}</p>
+                  <pre className="max-h-[65vh] overflow-auto rounded-lg border border-[#d0d7de] bg-[#f6f8fa] p-3 text-[10px] leading-5 text-[#24292f]">
                     {JSON.stringify(inspectorOutput.content, null, 2)}
                   </pre>
                 </div>
               ) : (
-                <p className="rounded-lg border border-dashed border-white/10 p-4 text-xs leading-5 text-slate-500">
+                <p className="rounded-lg border border-dashed border-[#d0d7de] p-4 text-xs leading-5 text-[#59636e]">
                   {inspectorLoading ? "Loading persisted output…" : "This node has not produced an artifact in the current run."}
                 </p>
               )
             )}
             {inspectorTab === "Execution" && (
               <div className="space-y-4">
-                <div className="rounded-lg border border-white/10 bg-[#101827] p-3">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Purpose</p>
-                  <p className="mt-2 text-xs leading-5 text-slate-300">
+                <div className="rounded-lg border border-[#d0d7de] bg-white p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#59636e]">Purpose</p>
+                  <p className="mt-2 text-xs leading-5 text-[#24292f]">
                     {inspectorSelection.kind === "node"
                       ? inspectorNode?.data.label
                       : "Pass the source node's versioned artifact to the downstream workflow node."}
                   </p>
                 </div>
-                <div className="rounded-lg border border-white/10 bg-[#101827] p-3">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Current execution state</p>
-                  <p className="mt-2 text-xs capitalize text-slate-300">
+                <div className="rounded-lg border border-[#d0d7de] bg-white p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#59636e]">Current execution state</p>
+                  <p className="mt-2 text-xs capitalize text-[#24292f]">
                     {inspectorNode?.data.status.replaceAll("_", " ") ?? "No node state"}
                   </p>
-                  <p className="mt-2 text-[10px] leading-5 text-slate-500">
+                  <p className="mt-2 text-[10px] leading-5 text-[#59636e]">
                     This workflow performs deterministic DuckDB profiling, grouped candidate-key checks,
                     relationship overlap/cardinality analysis, completeness reporting, grain
                     classification, dimensional model proposals, and real DuckDB join/fan-out
@@ -4266,9 +4264,9 @@ export default function Home() {
                   </p>
                 </div>
                 {inspectorOutput && (
-                  <div className="rounded-lg border border-white/10 bg-[#101827] p-3">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Artifact provenance</p>
-                    <p className="mt-2 text-[10px] leading-5 text-slate-400">
+                  <div className="rounded-lg border border-[#d0d7de] bg-white p-3">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[#59636e]">Artifact provenance</p>
+                    <p className="mt-2 text-[10px] leading-5 text-[#59636e]">
                       Produced by {inspectorOutput.producer_node} · version {inspectorOutput.version} · {new Date(inspectorOutput.created_at).toLocaleString()}
                     </p>
                   </div>
@@ -4290,20 +4288,20 @@ export default function Home() {
                   .slice()
                   .reverse()
                   .map((event, index) => (
-                    <div key={`${event.event_id ?? index}-${event.type}`} className="rounded-lg border border-white/[0.06] bg-[#101827] p-3">
+                    <div key={`${event.event_id ?? index}-${event.type}`} className="rounded-lg border border-[#d8dee4] bg-white p-3">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">{event.type.replaceAll("_", " ")}</p>
-                        <time className="text-[9px] text-slate-600">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[#1f2328]">{event.type.replaceAll("_", " ")}</p>
+                        <time className="text-[9px] text-[#656d76]">
                           {event.created_at ? new Date(event.created_at).toLocaleTimeString() : "—"}
                         </time>
                       </div>
-                      <pre className="mt-2 whitespace-pre-wrap break-words text-[10px] leading-4 text-slate-400">
+                      <pre className="mt-2 whitespace-pre-wrap break-words text-[10px] leading-4 text-[#59636e]">
                         {JSON.stringify(event.payload, null, 2)}
                       </pre>
                     </div>
                   ))}
                 {activity.length === 0 && (
-                  <p className="rounded-lg border border-dashed border-white/10 p-4 text-xs text-slate-500">No workflow events recorded yet.</p>
+                  <p className="rounded-lg border border-dashed border-[#d0d7de] p-4 text-xs text-[#59636e]">No workflow events recorded yet.</p>
                 )}
               </div>
             )}
@@ -4323,13 +4321,13 @@ function ArtifactPanel({
 }) {
   return (
     <div>
-      <p className="mb-2 text-xs font-medium text-slate-300">{title}</p>
-      <div className="rounded-lg border border-white/10 bg-[#101827] p-3">
-        <p className="text-[10px] font-medium text-slate-200">{artifact.name}</p>
-        <p className="mt-1 text-[10px] text-slate-500">
+      <p className="mb-2 text-xs font-medium text-[#24292f]">{title}</p>
+      <div className="rounded-lg border border-[#d0d7de] bg-white p-3">
+        <p className="text-[10px] font-medium text-[#1f2328]">{artifact.name}</p>
+        <p className="mt-1 text-[10px] text-[#59636e]">
           v{artifact.version} · {artifact.producer_node}
         </p>
-        <pre className="mt-3 max-h-[45vh] overflow-auto rounded-md bg-[#080e18] p-3 text-[10px] leading-5 text-slate-300">
+        <pre className="mt-3 max-h-[45vh] overflow-auto rounded-md bg-[#f6f8fa] p-3 text-[10px] leading-5 text-[#24292f]">
           {JSON.stringify(artifact.content, null, 2)}
         </pre>
       </div>
