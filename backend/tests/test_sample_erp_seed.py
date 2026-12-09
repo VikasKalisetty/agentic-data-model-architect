@@ -19,7 +19,11 @@ def test_seed_builds_catalog_and_required_edge_cases(tmp_path) -> None:
     assert result["ice_table_count"] == 2
     assert result["row_counts"]["SerialNo"] == 0
     assert result["row_counts"]["WhseGroup"] == 0
-    assert result["row_counts"]["PartTran"] >= 100
+    assert result["row_counts"]["POHeader"] >= 400
+    assert result["row_counts"]["PODetail"] >= 1500
+    assert result["row_counts"]["RcvDtl"] >= 5000
+    assert result["row_counts"]["APInvDtl"] >= 4000
+    assert result["row_counts"]["PartTran"] >= 4000
 
     connection = duckdb.connect(str(database_path), read_only=True)
     try:

@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PaginatedDataPreview } from "@/components/paginated-data-preview";
 import {
   Background,
   Controls,
@@ -927,6 +928,10 @@ export default function Home() {
   const [sourcePriority, setSourcePriority] = useState("all");
   const [sourceClassification, setSourceClassification] = useState("all");
   const [selectedSourceTable, setSelectedSourceTable] = useState<string | null>(null);
+  const [sourceDrawerTab, setSourceDrawerTab] = useState<"raw" | "profile">("raw");
+  const [catalogRefreshToken, setCatalogRefreshToken] = useState(0);
+  const [selectedPreviewModelTable, setSelectedPreviewModelTable] = useState<string | null>(null);
+  const modelPreviewRef = useRef<HTMLDivElement | null>(null);
   const [selectedBranches, setSelectedBranches] = useState<Record<string, string>>({});
   const [nodes, setNodes] = useState<WorkflowFlowNode[]>(
     initialNodes.map((node) => ({ ...node, data: { ...node.data } })),
@@ -1513,6 +1518,7 @@ export default function Home() {
       const result = (await response.json()) as { detail?: string };
       if (!response.ok) throw new Error(result.detail ?? "Sample seed failed");
       await fetchCatalog();
+      setCatalogRefreshToken((current) => current + 1);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Sample seed failed");
     } finally {
@@ -1588,6 +1594,7 @@ export default function Home() {
     setSqlValidationReport(null);
     setSqlValidationError(null);
     setSelectedSourceTable(null);
+    setSelectedPreviewModelTable(null);
     setSelectedBranches({});
     setInspectorSelection(null);
     setNodes(initialNodes.map((node) => ({ ...node, data: { ...node.data } })));
@@ -1955,6 +1962,7 @@ export default function Home() {
     setSqlValidationReport(null);
     setSqlValidationError(null);
     setSelectedSourceTable(null);
+    setSelectedPreviewModelTable(null);
     setSelectedBranches({});
     setError(null);
     setApprovalMessage(null);
@@ -2084,9 +2092,37 @@ export default function Home() {
     (total, table) => total + (table.row_count ?? 0),
     0,
   );
-  const modelArtifact = artifacts.find(
-    (artifact) => artifact.name === "dimensional_model.json",
-  );
+  const modelArtifact = artifacts
+    .filter((artifact) => artifact.name === "dimensional_model.json")
+    .reduce<ArtifactSummary | undefined>(
+      (latest, item) => (!latest || item.version > latest.version ? item : latest),
+      undefined,
+    );
+  const modelPreviewTables = useMemo(() => {
+    if (!dimensionalModel) return [];
+    return [
+      ...dimensionalModel.facts.map((fact) => ({
+        name: fact.name,
+        kind: "fact" as const,
+        sourceTable: fact.source_table,
+        grain: fact.grain,
+      })),
+      ...dimensionalModel.dimensions.map((dimension) => ({
+        name: dimension.name,
+        kind: "dimension" as const,
+        sourceTable: dimension.source_table,
+        grain: dimension.grain,
+      })),
+    ];
+  }, [dimensionalModel]);
+  const activePreviewModelTable =
+    selectedPreviewModelTable &&
+    modelPreviewTables.some((table) => table.name === selectedPreviewModelTable)
+      ? selectedPreviewModelTable
+      : (modelPreviewTables[0]?.name ?? null);
+  const activePreviewModelMeta = activePreviewModelTable
+    ? modelPreviewTables.find((table) => table.name === activePreviewModelTable)
+    : undefined;
   const selectedAssetArtifact = artifacts.find(
     (artifact) => artifact.name === selectedSqlAsset,
   );
@@ -2548,7 +2584,14 @@ export default function Home() {
                 </table>
               </div>
               {selectedSourceTable && selectedSourceCatalog && (
-                <aside aria-label={`Details for Erp.${selectedSourceTable}`} className="fixed bottom-4 right-4 top-4 z-40 flex w-[min(680px,calc(100vw-2rem))] flex-col overflow-y-auto rounded-2xl border border-white/10 bg-[#0d1523] p-5 shadow-2xl shadow-black/60">
+                <aside
+                  aria-label={`Details for Erp.${selectedSourceTable}`}
+                  className={`fixed bottom-4 right-4 top-4 z-40 flex flex-col overflow-y-auto rounded-2xl border border-white/10 bg-[#0d1523] p-5 shadow-2xl shadow-black/60 ${
+                    sourceDrawerTab === "raw"
+                      ? "w-[min(860px,calc(100vw-2rem))]"
+                      : "w-[min(680px,calc(100vw-2rem))]"
+                  }`}
+                >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <h3 className="font-mono text-sm font-semibold text-slate-100">
@@ -2584,7 +2627,47 @@ export default function Home() {
                       )}
                     </div>
                   )}
-                  {!selectedSourceProfile ? (
+                  <div className="mt-4 flex items-center gap-2 border-b border-white/10 pb-2">
+                    <button
+                      type="button"
+                      onClick={() => setSourceDrawerTab("raw")}
+                      className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                        sourceDrawerTab === "raw"
+                          ? "bg-blue-400/15 text-blue-200 ring-1 ring-blue-400/30"
+                          : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
+                      }`}
+                    >
+                      Raw data
+                      {selectedSourceCatalog.row_count !== null && (
+                        <span className="ml-1.5 text-[10px] text-slate-400">
+                          ({selectedSourceCatalog.row_count.toLocaleString()})
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSourceDrawerTab("profile")}
+                      className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                        sourceDrawerTab === "profile"
+                          ? "bg-blue-400/15 text-blue-200 ring-1 ring-blue-400/30"
+                          : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
+                      }`}
+                    >
+                      Column profile
+                    </button>
+                  </div>
+                  {sourceDrawerTab === "raw" ? (
+                    <div className="mt-4">
+                      <PaginatedDataPreview
+                        key={`source-${selectedSourceTable}`}
+                        fetchUrlBase={`${API_BASE_URL}/api/sample-erp/tables/${encodeURIComponent(selectedSourceTable)}/rows`}
+                        refreshToken={catalogRefreshToken}
+                        emptyMessage={`Erp.${selectedSourceTable} is an empty relevant table (0 rows).`}
+                        maxHeightClassName="max-h-[calc(100vh-18rem)]"
+                        ariaLabel={`Raw rows for Erp.${selectedSourceTable}`}
+                      />
+                    </div>
+                  ) : !selectedSourceProfile ? (
                     <p className="mt-4 rounded-lg border border-dashed border-white/10 p-3 text-xs text-slate-500">
                       {runId ? "This table is outside the current run's scope or its profile is still being generated." : "Start a discovery run to generate persisted DuckDB profiles for the selected scope."}
                     </p>
@@ -3062,12 +3145,24 @@ export default function Home() {
                                   <p className="mt-1 leading-5">{fact.preservation_policy}</p>
                                 </div>
                               )}
-                              <details>
-                                <summary className="cursor-pointer text-blue-200">Source-to-target lineage</summary>
-                                <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-black/20 p-2 text-[9px] leading-4 text-slate-400">
-                                  {JSON.stringify(fact.source_to_target_lineage, null, 2)}
-                                </pre>
-                              </details>
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <details className="flex-1">
+                                  <summary className="cursor-pointer text-blue-200">Source-to-target lineage</summary>
+                                  <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-black/20 p-2 text-[9px] leading-4 text-slate-400">
+                                    {JSON.stringify(fact.source_to_target_lineage, null, 2)}
+                                  </pre>
+                                </details>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedPreviewModelTable(fact.name);
+                                    modelPreviewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                                  }}
+                                  className="rounded-md border border-blue-400/25 bg-blue-400/10 px-2.5 py-1 text-[10px] font-medium text-blue-200 hover:bg-blue-400/20"
+                                >
+                                  Preview sample data
+                                </button>
+                              </div>
                             </div>
                           </details>
                         ))}
@@ -3105,12 +3200,105 @@ export default function Home() {
                                   {role.label}: {role.fact_name} ← {role.source_table}.{role.source_column}
                                 </p>
                               ))}
+                              <div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedPreviewModelTable(dimension.name);
+                                    modelPreviewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                                  }}
+                                  className="rounded-md border border-emerald-400/25 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-medium text-emerald-200 hover:bg-emerald-400/20"
+                                >
+                                  Preview sample data
+                                </button>
+                              </div>
                             </div>
                           </details>
                         ))}
                       </div>
                     </div>
                   </div>
+
+                  {modelArtifact && activePreviewModelTable && (
+                    <div
+                      id="model-data-preview"
+                      ref={modelPreviewRef}
+                      className="mt-5 scroll-mt-24 rounded-lg border border-white/[0.08] bg-[#0b1220] p-4"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <h3 className="text-sm font-semibold text-slate-200">
+                            Modelled table sample data
+                          </h3>
+                          <p className="mt-1 text-[10px] text-slate-400">
+                            {activePreviewModelMeta?.kind === "fact" ? "Fact" : "Dimension"}:{" "}
+                            <span className="font-mono text-slate-200">{activePreviewModelTable}</span>
+                            {activePreviewModelMeta?.sourceTable
+                              ? ` · Source Erp.${activePreviewModelMeta.sourceTable}`
+                              : " · Generated calendar"}
+                            {activePreviewModelMeta?.grain
+                              ? ` · ${activePreviewModelMeta.grain}`
+                              : ""}
+                          </p>
+                        </div>
+                        <label className="flex items-center gap-2 text-[10px] text-slate-400">
+                          <span>Table</span>
+                          <select
+                            aria-label="Select modelled table to preview"
+                            value={activePreviewModelTable}
+                            onChange={(event) => setSelectedPreviewModelTable(event.target.value)}
+                            className="rounded-md border border-white/10 bg-[#101827] px-2.5 py-1.5 font-mono text-xs text-slate-200 outline-none focus:border-blue-400/50"
+                          >
+                            <optgroup label="Fact tables">
+                              {dimensionalModel.facts.map((fact) => (
+                                <option key={fact.name} value={fact.name}>
+                                  {fact.name}
+                                </option>
+                              ))}
+                            </optgroup>
+                            <optgroup label="Dimensions">
+                              {dimensionalModel.dimensions.map((dimension) => (
+                                <option key={dimension.name} value={dimension.name}>
+                                  {dimension.name}
+                                </option>
+                              ))}
+                            </optgroup>
+                          </select>
+                        </label>
+                      </div>
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {modelPreviewTables.map((table) => {
+                          const isSelected = table.name === activePreviewModelTable;
+                          return (
+                            <button
+                              key={table.name}
+                              type="button"
+                              onClick={() => setSelectedPreviewModelTable(table.name)}
+                              className={`rounded-md border px-2 py-1 font-mono text-[10px] transition ${
+                                isSelected
+                                  ? table.kind === "fact"
+                                    ? "border-blue-400/40 bg-blue-400/15 text-blue-200"
+                                    : "border-emerald-400/40 bg-emerald-400/15 text-emerald-200"
+                                  : "border-white/10 bg-[#101827] text-slate-400 hover:border-white/20 hover:text-slate-200"
+                              }`}
+                            >
+                              {table.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="mt-4">
+                        <PaginatedDataPreview
+                          key={`model-${modelArtifact.id}-${activePreviewModelTable}`}
+                          fetchUrlBase={`${API_BASE_URL}/api/models/${modelArtifact.id}/tables/${encodeURIComponent(activePreviewModelTable)}/preview`}
+                          refreshToken={catalogRefreshToken}
+                          emptyMessage={`No preview rows available for ${activePreviewModelTable}.`}
+                          maxHeightClassName="max-h-[420px]"
+                          ariaLabel={`Sample rows for ${activePreviewModelTable}`}
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   <div className="mt-5 rounded-lg border border-white/[0.06] bg-[#0b1220] p-3">
                     <h3 className="text-sm font-semibold text-slate-200">Common-grain reconciliation</h3>

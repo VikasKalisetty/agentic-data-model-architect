@@ -24,7 +24,9 @@ from app.db.models import (
     WorkflowRun,
 )
 from app.db.session import SessionLocal
-from app.sample_erp.catalog import ALL_ERP_TABLES
+from app.sample_erp.catalog import ALL_ERP_TABLES, TABLE_BY_NAME
+from app.sample_erp.data_preview import preview_model_table, preview_source_table
+from app.sample_erp.duckdb_queries import DuckDBQueryTimeoutError
 from app.sample_erp.seed import (
     get_catalog,
     read_table_metadata,
@@ -155,6 +157,36 @@ async def sample_erp_catalog() -> dict[str, Any]:
     except (OSError, duckdb.Error, KeyError) as error:
         raise HTTPException(
             status_code=500, detail=f"Unable to read sample catalog: {error}"
+        ) from error
+
+
+@router.get("/sample-erp/tables/{table_name}/rows")
+async def sample_erp_table_rows(
+    table_name: str,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=200),
+) -> dict[str, Any]:
+    if table_name not in TABLE_BY_NAME:
+        raise HTTPException(status_code=404, detail=f"Unknown ERP table: {table_name}")
+    if not Path(settings.duckdb_sample_path).exists():
+        raise HTTPException(status_code=409, detail="Sample ERP database is not seeded")
+    try:
+        return await asyncio.to_thread(
+            preview_source_table,
+            settings.duckdb_sample_path,
+            table_name,
+            page=page,
+            page_size=page_size,
+        )
+    except FileNotFoundError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except DuckDBQueryTimeoutError as error:
+        raise HTTPException(status_code=504, detail=str(error)) from error
+    except (OSError, duckdb.Error) as error:
+        raise HTTPException(
+            status_code=500, detail=f"Unable to query source table rows: {error}"
         ) from error
 
 
@@ -1006,6 +1038,48 @@ async def get_model(model_id: str) -> dict[str, Any]:
             "validation": json.loads(validation.content_json) if validation else None,
             "execution_status": "generated_not_executed",
         }
+
+
+@router.get("/models/{model_id}/tables/{table_name}/preview")
+async def get_model_table_preview(
+    model_id: str,
+    table_name: str,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=200),
+) -> dict[str, Any]:
+    with SessionLocal() as session:
+        model_artifact = _model_artifact_or_404(session, model_id)
+        latest = _latest_artifacts_for_run(session, model_artifact.run_id)
+        model = json.loads(model_artifact.content_json)
+        metadata_artifact = latest.get("metadata_catalog.json")
+        metadata_catalog = (
+            json.loads(metadata_artifact.content_json)
+            if metadata_artifact is not None
+            else None
+        )
+    if not Path(settings.duckdb_sample_path).exists():
+        raise HTTPException(status_code=409, detail="Sample ERP database is not seeded")
+    try:
+        return await asyncio.to_thread(
+            preview_model_table,
+            settings.duckdb_sample_path,
+            model,
+            metadata_catalog,
+            model_id,
+            table_name,
+            page=page,
+            page_size=page_size,
+        )
+    except FileNotFoundError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except DuckDBQueryTimeoutError as error:
+        raise HTTPException(status_code=504, detail=str(error)) from error
+    except (OSError, duckdb.Error) as error:
+        raise HTTPException(
+            status_code=500, detail=f"Unable to preview modelled table: {error}"
+        ) from error
 
 
 @router.get("/models/{model_id}/sql")

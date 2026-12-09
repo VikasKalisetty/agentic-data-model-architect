@@ -375,10 +375,18 @@ def test_seed_scope_workflow_and_sse_artifacts(
         completeness = client.get(
             f"/api/artifacts/{completeness_artifact['id']}"
         ).json()["content"]
-        assert completeness["summary"]["missing_porrel_parent_rows"] == 12
+        completeness_edges = {
+            (item["parent_table"], item["child_table"]): item
+            for item in completeness["relationships"]
+        }
+        assert completeness["summary"]["missing_porrel_parent_rows"] > 0
+        assert (
+            completeness["summary"]["missing_porrel_parent_rows"]
+            == completeness_edges[("PODetail", "PORel")]["parent_without_children"]
+        )
         assert completeness["summary"]["orphan_records_by_child_table"] == {
-            "RcvDtl": 6,
-            "APInvDtl": 6,
+            "RcvDtl": completeness_edges[("PODetail", "RcvDtl")]["orphan_child_rows"],
+            "APInvDtl": completeness_edges[("PODetail", "APInvDtl")]["orphan_child_rows"],
         }
         grain_artifact = next(
             artifact
@@ -471,7 +479,10 @@ def test_seed_scope_workflow_and_sse_artifacts(
                 "optional_child_findings"
             ]
         }
-        assert line_children["PORel"]["parent_without_children"] == 12
+        assert (
+            line_children["PORel"]["parent_without_children"]
+            == completeness["summary"]["missing_porrel_parent_rows"]
+        )
         assert (
             dimensional_model["common_grain_reconciliation"][
                 "preserves_parent_rows_without_children"

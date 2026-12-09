@@ -22,6 +22,17 @@ from app.sample_erp.duckdb_queries import connect_read_only
 
 SEED = 20261205
 NAMESPACE = uuid.UUID("9ecb9e8d-4c15-46c2-97af-481a81e13ad2")
+VENDOR_COUNT_PER_COMPANY = 50
+PART_COUNT_PER_COMPANY = 60
+PLANT_COUNT_PER_COMPANY = 4
+WAREHOUSE_COUNT_PER_COMPANY = 6
+BIN_CODES = ("A-01", "A-02", "B-01", "B-02", "C-01", "C-02")
+PO_COUNT_PER_COMPANY = 250
+PO_LINES_PER_ORDER = 4
+PART_TRAN_COUNT_PER_COMPANY = 2500
+BUYER_COUNT_PER_COMPANY = 12
+DMR_COUNT_PER_COMPANY = 30
+SECONDARY_DOC_COUNT_PER_COMPANY = 60
 
 
 @dataclass(frozen=True)
@@ -332,17 +343,18 @@ def _build_core_records(rng: random.Random) -> dict[str, list[dict[str, Any]]]:
     plants_by_company: dict[str, list[str]] = {}
     warehouses_by_company: dict[str, list[str]] = {}
     bins_by_company: dict[str, list[str]] = {}
+    seen_unit_costs: set[float] = set()
 
     for company_index, company in enumerate(COMPANIES, start=1):
-        vendors = list(range(1, 9))
-        parts = [f"PART-{number:03d}" for number in range(1, 9)]
-        plants = [f"PLT-{company_index}-{number}" for number in range(1, 3)]
-        warehouses = [f"WH-{company_index}-{number}" for number in range(1, 4)]
+        vendors = list(range(1, VENDOR_COUNT_PER_COMPANY + 1))
+        parts = [f"PART-{number:03d}" for number in range(1, PART_COUNT_PER_COMPANY + 1)]
+        plants = [f"PLT-{company_index}-{number}" for number in range(1, PLANT_COUNT_PER_COMPANY + 1)]
+        warehouses = [f"WH-{company_index}-{number}" for number in range(1, WAREHOUSE_COUNT_PER_COMPANY + 1)]
         vendors_by_company[company] = vendors
         parts_by_company[company] = parts
         plants_by_company[company] = plants
         warehouses_by_company[company] = warehouses
-        bins_by_company[company] = ["A-01", "A-02", "B-01", "B-02"]
+        bins_by_company[company] = list(BIN_CODES)
 
         for vendor_num in vendors:
             records["Vendor"].append(
@@ -351,7 +363,7 @@ def _build_core_records(rng: random.Random) -> dict[str, list[dict[str, Any]]]:
                     "VendorNum": vendor_num,
                     "Name": f"{company} Supplier {vendor_num:02d}",
                     "CountryCode": "US" if vendor_num % 2 else "CA",
-                    "IsActive": vendor_num != 8,
+                    "IsActive": vendor_num != VENDOR_COUNT_PER_COMPANY,
                 }
             )
         for part_index, part_num in enumerate(parts, start=1):
@@ -427,29 +439,36 @@ def _build_core_records(rng: random.Random) -> dict[str, list[dict[str, Any]]]:
                         }
                     )
 
+        company_rcv_dtl_start = len(records["RcvDtl"])
+        company_ap_dtl_start = len(records["APInvDtl"])
+
         # Purchase order numbers intentionally repeat across companies.
-        for po_offset in range(12):
+        for po_offset in range(PO_COUNT_PER_COMPANY):
             po_num = 1001 + po_offset
             vendor_num = vendors[po_offset % (len(vendors) - 1)]
-            buyer_id = f"B{po_offset % 3 + 1}"
-            order_date = date(2026, 1, 1) + timedelta(days=po_offset * 2)
-            records["POHeader"].append(
-                {
-                    "Company": company,
-                    "PONum": po_num,
-                    "VendorNum": vendor_num,
-                    "BuyerID": buyer_id,
-                    "OrderDate": order_date,
-                    "TermsCode": "NET30",
-                    "ShipViaCode": "GROUND",
-                    "OrderTotal": 0.0,
-                    "IsOpen": po_offset % 4 != 0,
-                }
-            )
-            for line_num in range(1, 4):
+            buyer_id = f"B{po_offset % BUYER_COUNT_PER_COMPANY + 1}"
+            order_date = date(2026, 1, 1) + timedelta(days=po_offset % 120)
+            po_header = {
+                "Company": company,
+                "PONum": po_num,
+                "VendorNum": vendor_num,
+                "BuyerID": buyer_id,
+                "OrderDate": order_date,
+                "TermsCode": "NET30",
+                "ShipViaCode": "GROUND",
+                "OrderTotal": 0.0,
+                "IsOpen": po_offset % 4 != 0,
+            }
+            records["POHeader"].append(po_header)
+            po_total = 0.0
+            for line_num in range(1, PO_LINES_PER_ORDER + 1):
                 part_num = parts[(po_offset + line_num - 1) % len(parts)]
                 order_qty = float(rng.randint(8, 60))
                 unit_cost = round(rng.uniform(3.0, 120.0), 4)
+                while unit_cost in seen_unit_costs:
+                    unit_cost = round(unit_cost + 0.0001, 4)
+                seen_unit_costs.add(unit_cost)
+                po_total += order_qty * unit_cost
                 records["PODetail"].append(
                     {
                         "Company": company,
@@ -463,7 +482,7 @@ def _build_core_records(rng: random.Random) -> dict[str, list[dict[str, Any]]]:
                 )
 
                 # Every sixth line is a valid line with no releases.
-                if (po_offset * 3 + line_num) % 6 == 0:
+                if (po_offset * PO_LINES_PER_ORDER + line_num) % 6 == 0:
                     continue
                 release_count = 1 + ((po_offset + line_num) % 3)
                 plant = plants[(po_offset + line_num) % len(plants)]
@@ -547,12 +566,17 @@ def _build_core_records(rng: random.Random) -> dict[str, list[dict[str, Any]]]:
                                 "VendorNum": vendor_num,
                             }
                         )
+            po_header["OrderTotal"] = round(po_total, 4)
 
-        # Deliberate source-quality anomalies: a small number of receipt and invoice
+        # Deliberate source-quality anomalies: ~3% of receipt and invoice
         # details reference missing PO lines or inactive suppliers.
-        for anomaly_index in range(1, 4):
+        valid_rcv_count = len(records["RcvDtl"]) - company_rcv_dtl_start
+        valid_ap_count = len(records["APInvDtl"]) - company_ap_dtl_start
+        rcv_orphan_count = max(3, round(valid_rcv_count * 0.03))
+        ap_orphan_count = max(3, round(valid_ap_count * 0.03))
+        for anomaly_index in range(1, rcv_orphan_count + 1):
             anomaly_pack = f"ORPHAN-{company_index}-{anomaly_index}"
-            anomaly_date = date(2026, 4, anomaly_index)
+            anomaly_date = date(2026, 4, 1) + timedelta(days=(anomaly_index - 1) % 60)
             records["RcvHead"].append(
                 {
                     "Company": company,
@@ -575,6 +599,8 @@ def _build_core_records(rng: random.Random) -> dict[str, list[dict[str, Any]]]:
                     "ReceiptDate": anomaly_date,
                 }
             )
+        for anomaly_index in range(1, ap_orphan_count + 1):
+            anomaly_date = date(2026, 4, 1) + timedelta(days=(anomaly_index - 1) % 60)
             orphan_invoice = f"ORPHAN-INV-{company_index}-{anomaly_index}"
             records["APInvHed"].append(
                 {
@@ -604,7 +630,7 @@ def _build_core_records(rng: random.Random) -> dict[str, list[dict[str, Any]]]:
         parts = parts_by_company[company]
         plants = plants_by_company[company]
         warehouses = warehouses_by_company[company]
-        for tran_num in range(1, 301):
+        for tran_num in range(1, PART_TRAN_COUNT_PER_COMPANY + 1):
             records["PartTran"].append(
                 {
                     "Company": company,
@@ -625,18 +651,20 @@ def _build_secondary_records(
     records: dict[str, list[dict[str, Any]]], rng: random.Random
 ) -> None:
     for company_index, company in enumerate(COMPANIES, start=1):
-        for vendor_num in range(1, 9):
-            records["VendPart"].append(
-                {
-                    "Company": company,
-                    "VendorNum": vendor_num,
-                    "PartNum": f"PART-{(vendor_num % 8) + 1:03d}",
-                }
-            )
+        for vendor_num in range(1, VENDOR_COUNT_PER_COMPANY + 1):
+            for offset in range(3):
+                part_idx = ((vendor_num + offset - 1) % PART_COUNT_PER_COMPANY) + 1
+                records["VendPart"].append(
+                    {
+                        "Company": company,
+                        "VendorNum": vendor_num,
+                        "PartNum": f"PART-{part_idx:03d}",
+                    }
+                )
             records["VendorPP"].append(
                 {"Company": company, "VendorNum": vendor_num, "PurPoint": "MAIN"}
             )
-        for buyer_num in range(1, 4):
+        for buyer_num in range(1, BUYER_COUNT_PER_COMPANY + 1):
             records["Buyer"].append({"Company": company, "BuyerID": f"B{buyer_num}"})
         records["PartClass"].extend(
             [
@@ -650,7 +678,7 @@ def _build_secondary_records(
                 {"Company": company, "ProdCode": "SERVICE"},
             ]
         )
-        for part_number in range(1, 9):
+        for part_number in range(1, PART_COUNT_PER_COMPANY + 1):
             part = f"PART-{part_number:03d}"
             records["PartCost"].append(
                 {"Company": company, "PartNum": part, "CostID": "STD"}
@@ -658,46 +686,64 @@ def _build_secondary_records(
             records["PartUOM"].append(
                 {"Company": company, "PartNum": part, "UOMCode": "EA"}
             )
-            records["PartLot"].append(
-                {
-                    "Company": company,
-                    "PartNum": part,
-                    "LotNum": f"LOT-{part_number:03d}",
-                }
-            )
-            records["PartAlloc"].append(
-                {
-                    "Company": company,
-                    "PartNum": part,
-                    "WarehouseCode": f"WH-{company_index}-1",
-                    "BinNum": "A-01",
-                    "AllocID": part_number,
-                }
-            )
-            records["PartDtl"].append(
-                {
-                    "Company": company,
-                    "PartNum": part,
-                    "Plant": f"PLT-{company_index}-1",
-                    "DemandType": "PO",
-                    "DemandNum": str(1001 + part_number),
-                    "DemandLine": 1,
-                }
-            )
-            records["PlantWhse"].append(
-                {
-                    "Company": company,
-                    "PartNum": part,
-                    "Plant": f"PLT-{company_index}-1",
-                    "WarehouseCode": f"WH-{company_index}-1",
-                }
-            )
-        for warehouse_number in range(1, 4):
+            for lot_suffix in ("A", "B"):
+                records["PartLot"].append(
+                    {
+                        "Company": company,
+                        "PartNum": part,
+                        "LotNum": f"LOT-{part_number:03d}-{lot_suffix}",
+                    }
+                )
+            for alloc_idx in range(1, 3):
+                records["PartAlloc"].append(
+                    {
+                        "Company": company,
+                        "PartNum": part,
+                        "WarehouseCode": f"WH-{company_index}-{((part_number + alloc_idx - 2) % WAREHOUSE_COUNT_PER_COMPANY) + 1}",
+                        "BinNum": "A-01",
+                        "AllocID": alloc_idx,
+                    }
+                )
+            for demand_idx in range(1, 4):
+                records["PartDtl"].append(
+                    {
+                        "Company": company,
+                        "PartNum": part,
+                        "Plant": f"PLT-{company_index}-{((part_number + demand_idx - 2) % PLANT_COUNT_PER_COMPANY) + 1}",
+                        "DemandType": "PO",
+                        "DemandNum": str(1001 + ((part_number + demand_idx) % PO_COUNT_PER_COMPANY)),
+                        "DemandLine": demand_idx,
+                    }
+                )
+            for plant_idx in range(1, 3):
+                records["PlantWhse"].append(
+                    {
+                        "Company": company,
+                        "PartNum": part,
+                        "Plant": f"PLT-{company_index}-{plant_idx}",
+                        "WarehouseCode": f"WH-{company_index}-{plant_idx}",
+                    }
+                )
+            for rev_code in ("A", "B"):
+                records["PartRev"].append(
+                    {"Company": company, "PartNum": part, "RevisionNum": rev_code}
+                )
+                for mtl_seq in range(1, 4):
+                    records["PartMtl"].append(
+                        {
+                            "Company": company,
+                            "PartNum": part,
+                            "RevisionNum": rev_code,
+                            "MtlSeq": mtl_seq,
+                        }
+                    )
+        for warehouse_number in range(1, WAREHOUSE_COUNT_PER_COMPANY + 1):
             warehouse = f"WH-{company_index}-{warehouse_number}"
-            records["WhseZone"].append(
-                {"Company": company, "WarehouseCode": warehouse, "ZoneID": "PICK"}
-            )
-        for dmr_num in range(1, 4):
+            for zone_id in ("PICK", "BULK"):
+                records["WhseZone"].append(
+                    {"Company": company, "WarehouseCode": warehouse, "ZoneID": zone_id}
+                )
+        for dmr_num in range(1, DMR_COUNT_PER_COMPANY + 1):
             records["DMRHead"].append(
                 {"Company": company, "DMRNum": company_index * 100 + dmr_num}
             )
@@ -711,46 +757,45 @@ def _build_secondary_records(
             records["NonConf"].append(
                 {"Company": company, "NonConfNum": company_index * 1000 + dmr_num}
             )
-        records["APInvExp"].append(
-            {
-                "Company": company,
-                "InvoiceNum": f"I-{company_index}-1001-1-1",
-                "InvoiceLine": 1,
-                "ExpNum": 1,
-            }
-        )
-        records["APInvTax"].append(
-            {
-                "Company": company,
-                "InvoiceNum": f"I-{company_index}-1001-1-1",
-                "InvoiceLine": 1,
-                "TaxCode": "TAX",
-            }
-        )
-        records["APTran"].append(
-            {"Company": company, "TranNum": company_index * 1000 + 1}
-        )
-        records["PurReq"].append({"Company": company, "ReqNum": company_index * 100})
-        records["PurReqLine"].append(
-            {"Company": company, "ReqNum": company_index * 100, "ReqLine": 1}
-        )
-        records["PurTerms"].append({"Company": company, "TermsCode": "NET30"})
-        records["CheckHed"].append(
-            {"Company": company, "CheckNum": f"CHK-{company_index}-001"}
-        )
-        for part_number in range(1, 5):
-            part = f"PART-{part_number:03d}"
-            records["PartRev"].append(
-                {"Company": company, "PartNum": part, "RevisionNum": "A"}
-            )
-            records["PartMtl"].append(
+        for doc_idx in range(SECONDARY_DOC_COUNT_PER_COMPANY):
+            po_num = 1001 + doc_idx
+            records["APInvExp"].append(
                 {
                     "Company": company,
-                    "PartNum": part,
-                    "RevisionNum": "A",
-                    "MtlSeq": 1,
+                    "InvoiceNum": f"I-{company_index}-{po_num}-1-1",
+                    "InvoiceLine": 1,
+                    "ExpNum": 1,
                 }
             )
+            records["APInvTax"].append(
+                {
+                    "Company": company,
+                    "InvoiceNum": f"I-{company_index}-{po_num}-1-1",
+                    "InvoiceLine": 1,
+                    "TaxCode": "TAX",
+                }
+            )
+            records["APTran"].append(
+                {"Company": company, "TranNum": company_index * 10000 + doc_idx + 1}
+            )
+            records["PurReq"].append(
+                {"Company": company, "ReqNum": company_index * 1000 + doc_idx + 1}
+            )
+            for req_line in range(1, 4):
+                records["PurReqLine"].append(
+                    {
+                        "Company": company,
+                        "ReqNum": company_index * 1000 + doc_idx + 1,
+                        "ReqLine": req_line,
+                    }
+                )
+            records["CheckHed"].append(
+                {
+                    "Company": company,
+                    "CheckNum": f"CHK-{company_index}-{doc_idx + 1:03d}",
+                }
+            )
+        records["PurTerms"].append({"Company": company, "TermsCode": "NET30"})
         records["UOM"].append({"Company": company, "UOMCode": "EA"})
         records["UOMClass"].append({"Company": company, "ClassID": "COUNT"})
         records["Currency"].extend(
@@ -822,16 +867,18 @@ def _insert_rows(
     schema: str,
     table_name: str,
     rows: list[tuple[Any, ...]],
+    batch_size: int = 500,
 ) -> None:
     if not rows:
         return
     column_count = len(rows[0])
-    placeholders = ", ".join("?" for _ in range(column_count))
-    connection.executemany(
-        f"INSERT INTO {quote_identifier(schema)}.{quote_identifier(table_name)} "
-        f"VALUES ({placeholders})",
-        rows,
-    )
+    row_placeholder = f"({', '.join('?' for _ in range(column_count))})"
+    target = f"{quote_identifier(schema)}.{quote_identifier(table_name)}"
+    for start in range(0, len(rows), batch_size):
+        batch = rows[start : start + batch_size]
+        values_clause = ", ".join(row_placeholder for _ in batch)
+        params = [value for row in batch for value in row]
+        connection.execute(f"INSERT INTO {target} VALUES {values_clause}", params)
 
 
 def _validate_seed(connection: duckdb.DuckDBPyConnection) -> None:
