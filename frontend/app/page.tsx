@@ -1111,7 +1111,9 @@ export default function Home() {
   const selectedApproval =
     approvalRequests.find((approval) => approval.id === selectedApprovalId) ??
     approvalRequests.find((approval) => approval.status === "pending") ??
-    approvalRequests[0] ??
+    (runId
+      ? approvalRequests.find((approval) => approval.run_id === runId)
+      : undefined) ??
     null;
   const pendingApprovals = approvalRequests.filter(
     (approval) => approval.status === "pending",
@@ -1507,6 +1509,7 @@ export default function Home() {
     setSqlValidationError(null);
     setSelectedSourceTable(null);
     setSelectedPreviewModelTable(null);
+    setSelectedApprovalId(null);
     setWarningsPanelOpen(false);
     setSelectedBranches({});
     setInspectorSelection(null);
@@ -1876,6 +1879,7 @@ export default function Home() {
     setSqlValidationError(null);
     setSelectedSourceTable(null);
     setSelectedPreviewModelTable(null);
+    setSelectedApprovalId(null);
     setWarningsPanelOpen(false);
     setSelectedBranches({});
     setError(null);
@@ -3716,11 +3720,11 @@ export default function Home() {
                               </p>
                             </div>
                           </div>
-                          <div className="mt-3 rounded-lg border border-[#ff8182]/50 bg-[#ffebe9] p-3">
-                            <p className="text-[10px] font-semibold text-rose-100">
+                          <div className="mt-3 rounded-lg border border-[#d4a72c]/50 bg-[#fff8c5]/60 p-3">
+                            <p className="text-[10px] font-semibold text-[#9a6700]">
                               Why the workflow paused
                             </p>
-                            <p className="mt-1 text-[10px] leading-5 text-[#59636e]">
+                            <p className="mt-1 text-[10px] leading-5 text-[#24292f]">
                               This is a data-model safety warning, not a backend error.
                               Diagnostic joins between raw fact tables can multiply rows
                               and inflate measures. These checks are not proposed model
@@ -3736,7 +3740,7 @@ export default function Home() {
                                 return (
                                   <div
                                     key={finding.id}
-                                    className="rounded bg-[#f6f8fa] p-2"
+                                    className="rounded border border-[#d8dee4] bg-white p-2.5"
                                   >
                                     <p className="text-[10px] font-medium text-[#1f2328]">
                                       {simulation
