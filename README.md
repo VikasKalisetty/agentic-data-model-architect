@@ -4,6 +4,8 @@ ModelCraft is a demo-only, observable, human-governed platform for profiling a s
 
 The complete product requirements, architecture, workflow design, implementation phases, and build contract are maintained in [AGENTIC_DATA_MODEL_ARCHITECT.md](docs/AGENTIC_DATA_MODEL_ARCHITECT.md).
 
+Link to the Application -- https://agentic-data-modelling.vercel.app
+
 ## Repository layout
 
 - `backend/` - FastAPI, LangGraph, DuckDB profiling, SQLite persistence, and validation services
