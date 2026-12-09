@@ -23,18 +23,16 @@ import {
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BpmnWorkflowCanvas } from "@/components/bpmn-workflow-canvas";
 import { PaginatedDataPreview } from "@/components/paginated-data-preview";
 import {
   Background,
   Controls,
-  Handle,
   MarkerType,
   MiniMap,
-  Position,
   ReactFlow,
   type Edge,
   type Node,
-  type NodeProps,
 } from "@xyflow/react";
 
 const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
@@ -802,65 +800,10 @@ const initialEdges: Edge[] = [
   },
 ];
 
-function WorkflowNode({ data, type }: NodeProps<WorkflowFlowNode>) {
-  const statusStyles: Record<string, string> = {
-    completed: "border-[#1a7f37]/40 bg-[#dafbe1] text-[#1a7f37]",
-    running: "border-[#1f2328] bg-[#f6f8fa] text-[#1f2328]",
-    failed: "border-[#cf222e]/40 bg-[#ffebe9] text-[#cf222e]",
-    warning: "border-[#d4a72c]/60 bg-[#fff8c5] text-[#9a6700]",
-    waiting_for_approval: "border-[#9a6700] bg-[#fff8c5] text-[#9a6700]",
-    queued: "border-[#1f2328]/40 bg-[#f6f8fa] text-[#1f2328]",
-    skipped: "border-[#d0d7de] bg-[#f6f8fa] text-[#59636e]",
-    blocked: "border-[#d4a72c]/50 bg-[#fff8c5]/60 text-[#9a6700]",
-    cancelled: "border-[#d0d7de] bg-[#f6f8fa] text-[#59636e]",
-    not_started: "border-[#d0d7de] bg-white text-[#59636e]",
-  };
-  const statusColor: Record<string, string> = {
-    completed: "bg-[#1a7f37]",
-    running: "bg-[#1f2328]",
-    failed: "bg-[#cf222e]",
-    warning: "bg-[#bf8700]",
-    waiting_for_approval: "bg-[#bf8700]",
-    queued: "bg-[#1f2328]",
-    skipped: "bg-[#8c959f]",
-    blocked: "bg-amber-500",
-    cancelled: "bg-[#8c959f]",
-    not_started: "bg-[#656d76]",
-  };
-  const isGateway = type === "gateway";
-  const isEvent = type === "event";
-  const isApproval = type === "approval";
-  return (
-    <div className={`relative flex min-h-14 items-center gap-3 border px-3 py-2.5 shadow-sm shadow-black/5 ${
-      isGateway ? "w-[190px] rotate-0 rounded-lg border-dashed" :
-      isEvent ? "w-[155px] rounded-full" : "w-[220px] rounded-xl"
-    } ${isApproval ? "border-[#d4a72c]/60" : ""} ${statusStyles[data.status] ?? statusStyles.not_started}`}>
-      <Handle type="target" position={Position.Left} className="!size-2 !border-0 !bg-[#8c959f]" />
-      {isGateway ? <GitBranch size={15} className="shrink-0 text-[#9a6700]" /> :
-        isApproval ? <AlertTriangle size={15} className="shrink-0 text-[#9a6700]" /> :
-          isEvent ? <span className="size-2 shrink-0 rounded-full bg-[#1f2328]" /> :
-            <span className={`size-2 shrink-0 rounded-full ${statusColor[data.status] ?? statusColor.not_started}`} />}
-      <div className="min-w-0">
-        <p className="text-xs font-semibold text-[#1f2328]">{data.label}</p>
-        <p className="mt-1 text-[10px] capitalize text-[#59636e]">{data.status.replaceAll("_", " ")}</p>
-      </div>
-      <Handle type="source" position={Position.Right} className="!size-2 !border-0 !bg-[#8c959f]" />
-    </div>
-  );
-}
-
-const workflowNodeTypes = {
-  task: WorkflowNode,
-  agent: WorkflowNode,
-  gateway: WorkflowNode,
-  event: WorkflowNode,
-  approval: WorkflowNode,
-};
-
 const navigationItems: NavigationItem[] = [
   { id: "overview", label: "Overview", icon: HomeIcon, anchor: "overview" },
   { id: "scope", label: "Projects & Scope", icon: Boxes, anchor: "projects-scope" },
-  { id: "runs", label: "Workflow Runs", icon: Workflow, anchor: "workflow-runs" },
+  { id: "runs", label: "BPMN Workflow", icon: Workflow, anchor: "workflow-runs" },
   { id: "source", label: "Source Explorer", icon: Table2, anchor: "source-explorer" },
   { id: "relationships", label: "Keys & Relationships", icon: GitBranch, anchor: "keys-relationships" },
   { id: "models", label: "Dimensional Models", icon: Layers3, anchor: "dimensional-models" },
@@ -1229,66 +1172,10 @@ export default function Home() {
     return selectedTables.length;
   }, [catalog?.tables, preset, selectedTables.length]);
 
-  const edges = useMemo(
-    () => {
-      const selectedEdge = inspectorSelection?.kind === "edge" ? inspectorSelection.id : null;
-      return initialEdges.map((edge) => {
-        const source = nodes.find((node) => node.id === edge.source);
-        const target = nodes.find((node) => node.id === edge.target);
-        const isConditionalBranch = [
-          "route_metadata",
-          "model_review_policy",
-          "await_model_approval",
-        ].includes(edge.source);
-        const selectedBranch = selectedBranches[edge.source];
-        const selectedBranchEdge =
-          isConditionalBranch &&
-          ((selectedBranch === edge.target) ||
-            (!selectedBranch &&
-              source?.data.status === "completed" &&
-              target?.data.status === "completed"));
-        const skippedBranch =
-          target?.data.status === "skipped" ||
-          (isConditionalBranch && Boolean(selectedBranch) && selectedBranch !== edge.target);
-        const isCompleted = target?.data.status === "completed" && !skippedBranch;
-        const isActive =
-          source?.data.status === "completed" &&
-          !isCompleted &&
-          (!isConditionalBranch || selectedBranchEdge);
-        const color = skippedBranch
-          ? "#d0d7de"
-          : isCompleted || selectedBranchEdge
-            ? "#1a7f37"
-            : isActive
-              ? "#1f2328"
-              : "#8c959f";
-        return {
-          ...edge,
-          animated: isActive && !isCompleted,
-          selected: selectedEdge === edge.id,
-          labelStyle: { fill: "#59636e", fontSize: 10 },
-          labelBgStyle: { fill: "#ffffff", fillOpacity: 0.9 },
-          markerEnd: { type: MarkerType.ArrowClosed, color },
-          style: {
-            stroke: color,
-            strokeWidth: selectedEdge === edge.id ? 3 : 2,
-            strokeDasharray: skippedBranch ? "5 5" : undefined,
-          },
-        };
-      });
-    },
-    [inspectorSelection, nodes, selectedBranches],
-  );
-  const nodeTypes = useMemo(() => workflowNodeTypes, []);
-  const flowNodes = useMemo(
+  const nodeStatusMap = useMemo(
     () =>
-      nodes.map((node) => ({
-        ...node,
-        selected:
-          inspectorSelection?.kind === "node" &&
-          inspectorSelection.id === node.id,
-      })),
-    [inspectorSelection, nodes],
+      Object.fromEntries(nodes.map((node) => [node.id, node.data.status])),
+    [nodes],
   );
 
   const selectedTableRows = useMemo(() => {
@@ -2086,7 +1973,7 @@ export default function Home() {
     }
   }
 
-  function selectWorkflowNode(node: WorkflowFlowNode) {
+  function selectWorkflowNode(nodeId: string, label: string) {
     setSelectedSourceTable(null);
     setInspectorTab("Input");
     setInspectorError(null);
@@ -2095,12 +1982,12 @@ export default function Home() {
     setInspectorOutput(null);
     setInspectorSelection({
       kind: "node",
-      id: node.id,
-      label: node.data.label,
+      id: nodeId,
+      label,
     });
   }
 
-  function selectWorkflowEdge(edge: Edge) {
+  function selectWorkflowEdge(edgeId: string, source: string, target: string) {
     setSelectedSourceTable(null);
     setInspectorTab("Input");
     setInspectorError(null);
@@ -2109,9 +1996,9 @@ export default function Home() {
     setInspectorOutput(null);
     setInspectorSelection({
       kind: "edge",
-      id: edge.id,
-      source: edge.source,
-      target: edge.target,
+      id: edgeId,
+      source,
+      target,
     });
   }
 
@@ -2561,6 +2448,84 @@ export default function Home() {
               </div>
             </div>
           </div>
+        </section>
+
+        <section
+          id="workflow-runs"
+          ref={workflowRef}
+          className="mt-7 scroll-mt-24 rounded-2xl border border-[#d0d7de] bg-white p-5 sm:p-6"
+        >
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#59636e]">
+                BPMN 2.0 Process Orchestration
+              </p>
+              <h2 className="mt-1 text-xl font-semibold text-[#1f2328]">
+                Interactive end-to-end workflow
+              </h2>
+              <p className="mt-1 max-w-3xl text-xs leading-5 text-[#59636e]">
+                Follow every phase across Orchestrator, DuckDB Agents, and the Human-in-the-Loop
+                governance lane. Pan, zoom, filter by phase, or step through each BPMN element to inspect live inputs, outputs, and logs.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {runId && (
+                <span className="rounded-md border border-[#d0d7de] bg-[#f6f8fa] px-2.5 py-1.5 font-mono text-[10px] text-[#24292f]">
+                  Run {runId.slice(0, 8)}
+                </span>
+              )}
+              {runStatus && (
+                <span
+                  className={`rounded-full border px-2.5 py-1 text-[10px] font-medium capitalize ${
+                    runStatus === "completed"
+                      ? "border-[#aceebb] bg-[#dafbe1] text-[#1a7f37]"
+                      : runStatus === "failed"
+                        ? "border-[#ff8182]/50 bg-[#ffebe9] text-[#cf222e]"
+                        : runStatus === "waiting_for_approval"
+                          ? "border-[#9a6700] bg-[#fff8c5] text-[#9a6700]"
+                          : "border-[#d0d7de] bg-[#f6f8fa] text-[#1f2328]"
+                  }`}
+                >
+                  {runStatus.replaceAll("_", " ")}
+                </span>
+              )}
+              {canCancelRun && (
+                <button
+                  type="button"
+                  onClick={() => void cancelCurrentRun()}
+                  disabled={runActionBusy}
+                  className="rounded-md border border-[#ff8182]/50 bg-[#ffebe9] px-2.5 py-1 text-[10px] font-medium text-[#cf222e] hover:bg-[#ffcecb] disabled:opacity-50"
+                >
+                  Cancel run
+                </button>
+              )}
+              {runStatus === "failed" && failedNode && (
+                <button
+                  type="button"
+                  onClick={() => void retryFailedNode()}
+                  disabled={runActionBusy}
+                  className="rounded-md border border-[#1f2328] bg-[#1f2328] px-2.5 py-1 text-[10px] font-medium text-white hover:bg-[#09090b] disabled:opacity-50"
+                >
+                  Retry {failedNode.data.label}
+                </button>
+              )}
+            </div>
+          </div>
+          <BpmnWorkflowCanvas
+            nodeStatuses={nodeStatusMap}
+            artifactRefs={artifactRefs}
+            selectedBranches={selectedBranches}
+            inspectorSelection={inspectorSelection}
+            onSelectNode={selectWorkflowNode}
+            onSelectEdge={selectWorkflowEdge}
+            onClearSelection={() => setInspectorSelection(null)}
+            onOpenApprovalCenter={() => {
+              setActiveNavigation("approvals");
+              document
+                .getElementById("approval-center")
+                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+          />
         </section>
 
         <div id="projects-scope" className="mt-7 scroll-mt-24 grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(390px,0.85fr)]">
@@ -4190,64 +4155,20 @@ export default function Home() {
             </section>
           </section>
 
-          <aside id="workflow-runs" ref={workflowRef} className="scroll-mt-24 space-y-6">
+          <aside className="scroll-mt-24 space-y-6">
             <div className="rounded-2xl border border-[#d0d7de] bg-white p-5 sm:p-6">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#59636e]">
-                    Workflow run
+                    Run control
                   </p>
-                  <h2 className="mt-2 text-lg font-semibold">Discovery spine</h2>
+                  <h2 className="mt-2 text-lg font-semibold">Run status &amp; artifacts</h2>
                 </div>
                 <Activity className="text-[#1f2328]" size={18} />
               </div>
               <div className="mt-4 rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-2.5">
                 <p className="text-[10px] uppercase tracking-wider text-[#656d76]">Run ID</p>
                 <p className="mt-1 break-all font-mono text-xs text-[#24292f]">{runId ?? "No run started"}</p>
-              </div>
-              <div className="workflow-canvas mt-4 h-[330px] overflow-hidden rounded-xl border border-[#d0d7de] bg-[#f6f8fa]">
-                <ReactFlow
-                  nodes={flowNodes}
-                  edges={edges}
-                  nodeTypes={nodeTypes}
-                  fitView
-                  fitViewOptions={{ padding: 0.18 }}
-                  nodesConnectable={false}
-                  nodesDraggable={false}
-                  onNodeClick={(_, node) => selectWorkflowNode(node)}
-                  onEdgeClick={(_, edge) => selectWorkflowEdge(edge)}
-                  onPaneClick={() => setInspectorSelection(null)}
-                >
-                  <Background color="#d0d7de" gap={20} size={1} />
-                  <Controls position="bottom-left" />
-                  <MiniMap
-                    position="bottom-right"
-                    style={{ width: 180, height: 135 }}
-                    pannable
-                    zoomable
-                    nodeColor={(node) => {
-                      const status = (node.data as WorkflowNodeData).status;
-                      return status === "completed"
-                        ? "#1a7f37"
-                        : status === "running"
-                          ? "#1f2328"
-                          : status === "waiting_for_approval" || status === "warning"
-                            ? "#bf8700"
-                          : status === "failed"
-                            ? "#cf222e"
-                            : "#8c959f";
-                    }}
-                    maskColor="rgb(246 248 250 / 75%)"
-                  />
-                </ReactFlow>
-              </div>
-              <div className="mt-3 flex flex-wrap gap-4 text-[10px] text-[#59636e]">
-                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-[#656d76]" />Not started</span>
-                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-[#1f2328]" />Running</span>
-                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-[#1a7f37]" />Completed</span>
-                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-[#bf8700]" />Warning / approval</span>
-                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-amber-700" />Blocked</span>
-                <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-[#cf222e]" />Failed</span>
               </div>
               {runStatus && (
                 <div className="mt-5 flex items-center justify-between border-t border-[#d0d7de] pt-4 text-xs">
@@ -4277,7 +4198,7 @@ export default function Home() {
                       type="button"
                       onClick={() => void retryFailedNode()}
                       disabled={runActionBusy}
-                      className="rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-2 text-xs font-medium text-[#1f2328] transition hover:bg-[#09090b] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="rounded-lg border border-[#1f2328] bg-[#1f2328] px-3 py-2 text-xs font-medium text-white transition hover:bg-[#09090b] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       Retry {failedNode.data.label}
                     </button>
@@ -4301,7 +4222,7 @@ export default function Home() {
                         type="button"
                         onClick={() => {
                           const producer = nodes.find((node) => node.id === artifact.producer_node);
-                          if (producer) selectWorkflowNode(producer);
+                          if (producer) selectWorkflowNode(producer.id, producer.data.label);
                         }}
                         className="flex items-center gap-2 font-mono text-xs text-[#24292f] hover:text-[#1f2328]"
                       >
