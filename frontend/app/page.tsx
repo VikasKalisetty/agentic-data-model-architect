@@ -931,7 +931,9 @@ export default function Home() {
   const [sourceDrawerTab, setSourceDrawerTab] = useState<"raw" | "profile">("raw");
   const [catalogRefreshToken, setCatalogRefreshToken] = useState(0);
   const [selectedPreviewModelTable, setSelectedPreviewModelTable] = useState<string | null>(null);
+  const [warningsPanelOpen, setWarningsPanelOpen] = useState(false);
   const modelPreviewRef = useRef<HTMLDivElement | null>(null);
+  const warningsMenuRef = useRef<HTMLDivElement | null>(null);
   const [selectedBranches, setSelectedBranches] = useState<Record<string, string>>({});
   const [nodes, setNodes] = useState<WorkflowFlowNode[]>(
     initialNodes.map((node) => ({ ...node, data: { ...node.data } })),
@@ -948,6 +950,29 @@ export default function Home() {
   const [inspectorOutput, setInspectorOutput] = useState<ArtifactDetail | null>(null);
   const sourceRef = useRef<EventSource | null>(null);
   const workflowRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!warningsPanelOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        warningsMenuRef.current &&
+        !warningsMenuRef.current.contains(event.target as globalThis.Node)
+      ) {
+        setWarningsPanelOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setWarningsPanelOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [warningsPanelOpen]);
 
   const fetchCatalog = useCallback(async () => {
     try {
@@ -1595,6 +1620,7 @@ export default function Home() {
     setSqlValidationError(null);
     setSelectedSourceTable(null);
     setSelectedPreviewModelTable(null);
+    setWarningsPanelOpen(false);
     setSelectedBranches({});
     setInspectorSelection(null);
     setNodes(initialNodes.map((node) => ({ ...node, data: { ...node.data } })));
@@ -1963,6 +1989,7 @@ export default function Home() {
     setSqlValidationError(null);
     setSelectedSourceTable(null);
     setSelectedPreviewModelTable(null);
+    setWarningsPanelOpen(false);
     setSelectedBranches({});
     setError(null);
     setApprovalMessage(null);
@@ -2137,6 +2164,108 @@ export default function Home() {
     | Record<string, unknown>
     | undefined;
   const failedNode = nodes.find((node) => node.data.status === "failed");
+  const modelWarningItems = useMemo(() => {
+    const items: Array<{ id: string; category: string; message: string }> = [];
+    dimensionalModel?.warnings.forEach((warning, index) => {
+      items.push({
+        id: `model-${warning.type}-${warning.model_object ?? ""}-${index}`,
+        category: "Model warning",
+        message: warning.message,
+      });
+    });
+    tableGrains?.warnings.forEach((warning, index) => {
+      items.push({
+        id: `grain-${warning.type}-${index}`,
+        category: "Grain note",
+        message: warning.message,
+      });
+    });
+    dimensionalModel?.out_of_scope_dimensions.forEach((dimension) => {
+      items.push({
+        id: `scope-${dimension.name}`,
+        category: "Scope limit",
+        message: `${dimension.name} is not included because source table Erp.${dimension.source_table} is outside this run's scope.`,
+      });
+    });
+    return items;
+  }, [dimensionalModel, tableGrains]);
+  const workflowPhaseState = useMemo(() => {
+    const approvalNodeStatus = nodes.find(
+      (node) => node.id === "await_model_approval",
+    )?.data.status;
+    const hitlRequired =
+      runStatus === "waiting_for_approval" ||
+      approvalNodeStatus === "waiting_for_approval";
+    if (!runId || !runStatus) {
+      return {
+        label: "Phase · Ready",
+        hitlRequired: false,
+        tone: "idle" as const,
+      };
+    }
+    if (hitlRequired) {
+      return {
+        label: "Phase 6 · HITL Required",
+        hitlRequired: true,
+        tone: "hitl" as const,
+      };
+    }
+    if (runStatus === "completed") {
+      return {
+        label: "Phase 8 · Completed",
+        hitlRequired: false,
+        tone: "completed" as const,
+      };
+    }
+    if (runStatus === "failed") {
+      return {
+        label: "Workflow · Failed",
+        hitlRequired: false,
+        tone: "failed" as const,
+      };
+    }
+    if (runStatus === "cancelled") {
+      return {
+        label: "Workflow · Cancelled",
+        hitlRequired: false,
+        tone: "idle" as const,
+      };
+    }
+    const activeNode =
+      nodes.find((node) => node.data.status === "running") ??
+      [...nodes].reverse().find((node) => node.data.status === "completed") ??
+      nodes.find((node) => node.data.status === "queued");
+    const phaseByNode: Record<string, string> = {
+      workflow_start: "Phase 1–2 · Scope",
+      validate_scope: "Phase 1–2 · Scope",
+      route_metadata: "Phase 1–2 · Discovery",
+      discover_with_ice: "Phase 1–2 · Discovery",
+      discover_without_ice: "Phase 1–2 · Discovery",
+      profile_tables: "Phase 3 · Profiling",
+      classify_tables: "Phase 3 · Profiling",
+      discover_candidate_keys: "Phase 4 · Keys & Joins",
+      infer_relationships: "Phase 4 · Keys & Joins",
+      analyze_optionality: "Phase 4 · Keys & Joins",
+      classify_table_grains: "Phase 5 · Modeling",
+      design_dimensional_model: "Phase 5 · Modeling",
+      validate_join_model: "Phase 6 · Join Validation",
+      publish_model_preview: "Phase 6 · Join Validation",
+      model_review_policy: "Phase 6 · Risk Policy",
+      await_model_approval: "Phase 6 · HITL Review",
+      apply_model_decision: "Phase 6 · Resuming",
+      generate_sql_assets: "Phase 7 · SQL Assets",
+      validate_sql_assets: "Phase 7 · SQL Validation",
+      package_workflow: "Phase 8 · Packaging",
+      workflow_end: "Phase 8 · Completed",
+    };
+    return {
+      label:
+        (activeNode ? phaseByNode[activeNode.id] : undefined) ??
+        "Workflow · Running",
+      hitlRequired: false,
+      tone: "active" as const,
+    };
+  }, [nodes, runId, runStatus]);
   const canCancelRun =
     runStatus === "queued" ||
     runStatus === "running" ||
@@ -2204,11 +2333,121 @@ export default function Home() {
               <h1 className="mt-1 text-lg font-semibold sm:text-xl">Agentic Data Model Architect</h1>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <span className="inline-flex items-center gap-2 rounded-full border border-[#aceebb] bg-[#dafbe1] px-3 py-1.5 text-xs text-[#1a7f37]">
               <span className="size-1.5 rounded-full bg-[#1a7f37]" />
               Sample ERP Mode · Local DuckDB
             </span>
+            <button
+              type="button"
+              onClick={() => {
+                const targetId = workflowPhaseState.hitlRequired
+                  ? "approval-center"
+                  : "workflow-runs";
+                setActiveNavigation(
+                  workflowPhaseState.hitlRequired ? "approvals" : "runs",
+                );
+                document
+                  .getElementById(targetId)
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+              title={
+                workflowPhaseState.hitlRequired
+                  ? "Human-in-the-loop input required — click to review"
+                  : "Current workflow phase"
+              }
+              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                workflowPhaseState.hitlRequired
+                  ? "animate-hitl-blink border-[#9a6700] bg-[#fff8c5] text-[#9a6700] hover:bg-[#fae17d]/70"
+                  : workflowPhaseState.tone === "completed"
+                    ? "border-[#aceebb] bg-[#dafbe1] text-[#1a7f37] hover:bg-[#aceebb]/60"
+                    : workflowPhaseState.tone === "failed"
+                      ? "border-[#ff8182]/60 bg-[#ffebe9] text-[#cf222e] hover:bg-[#ffcecb]"
+                      : workflowPhaseState.tone === "active"
+                        ? "border-[#1f2328] bg-[#1f2328] text-white hover:bg-[#09090b]"
+                        : "border-[#d0d7de] bg-[#f6f8fa] text-[#59636e] hover:bg-[#eaeef2] hover:text-[#1f2328]"
+              }`}
+            >
+              <span
+                className={`size-1.5 rounded-full ${
+                  workflowPhaseState.hitlRequired
+                    ? "animate-ping bg-[#9a6700]"
+                    : workflowPhaseState.tone === "completed"
+                      ? "bg-[#1a7f37]"
+                      : workflowPhaseState.tone === "failed"
+                        ? "bg-[#cf222e]"
+                        : workflowPhaseState.tone === "active"
+                          ? "bg-white"
+                          : "bg-[#8c959f]"
+                }`}
+              />
+              <span>{workflowPhaseState.label}</span>
+            </button>
+            <div className="relative" ref={warningsMenuRef}>
+              <button
+                type="button"
+                aria-label={`Model warnings and scope limits (${modelWarningItems.length})`}
+                aria-expanded={warningsPanelOpen}
+                onClick={() => setWarningsPanelOpen((open) => !open)}
+                title="Model warnings and scope limits"
+                className={`relative inline-flex size-8 items-center justify-center rounded-lg border text-xs font-bold transition ${
+                  modelWarningItems.length > 0
+                    ? "border-[#d4a72c]/60 bg-[#fff8c5] text-[#9a6700] hover:bg-[#fae17d]/60"
+                    : "border-[#d0d7de] bg-white text-[#59636e] hover:bg-[#eaeef2] hover:text-[#1f2328]"
+                }`}
+              >
+                <span>!</span>
+                {modelWarningItems.length > 0 && (
+                  <span className="absolute -right-1.5 -top-1.5 inline-flex min-w-4 items-center justify-center rounded-full bg-[#1f2328] px-1 text-[9px] font-semibold leading-4 text-white">
+                    {modelWarningItems.length}
+                  </span>
+                )}
+              </button>
+              {warningsPanelOpen && (
+                <div
+                  role="dialog"
+                  aria-label="Model warnings and scope limits"
+                  className="absolute right-0 top-full z-50 mt-2 w-[min(440px,calc(100vw-2rem))] rounded-xl border border-[#d0d7de] bg-white p-4 shadow-xl shadow-black/10"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-[#d0d7de] pb-2.5">
+                    <h3 className="flex items-center gap-2 text-xs font-semibold text-[#1f2328]">
+                      <AlertTriangle size={14} className="text-[#9a6700]" />
+                      Model warnings &amp; scope limits
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setWarningsPanelOpen(false)}
+                      className="rounded-md border border-[#d0d7de] px-2 py-0.5 text-[10px] text-[#59636e] hover:bg-[#eaeef2] hover:text-[#1f2328]"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  {modelWarningItems.length === 0 ? (
+                    <p className="mt-3 text-xs text-[#59636e]">
+                      {dimensionalModel
+                        ? "No model warnings or scope limits for the current run."
+                        : "Start or load a workflow run to view model warnings and scope limits."}
+                    </p>
+                  ) : (
+                    <ul className="mt-3 max-h-72 space-y-2 overflow-auto pr-1 text-[11px] leading-5 text-[#24292f]">
+                      {modelWarningItems.map((item) => (
+                        <li
+                          key={item.id}
+                          className="rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-2"
+                        >
+                          <span className="inline-block rounded border border-[#d4a72c]/50 bg-[#fff8c5] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-[#9a6700]">
+                            {item.category}
+                          </span>
+                          <p className="mt-1 text-[11px] leading-4 text-[#24292f]">
+                            {item.message}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
             <button
               aria-label="Refresh sample catalog"
               onClick={() => {
@@ -3025,14 +3264,18 @@ export default function Home() {
                         {dimensionalModel.summary.role_playing_date_count}
                       </p>
                     </div>
-                    <div className="rounded-lg border border-[#d8dee4] bg-[#f6f8fa] p-3">
+                    <button
+                      type="button"
+                      onClick={() => setWarningsPanelOpen(true)}
+                      className="rounded-lg border border-[#d8dee4] bg-[#f6f8fa] p-3 text-left transition hover:border-[#8c959f]"
+                    >
                       <p className="text-[10px] text-[#59636e]">Model warnings</p>
                       <p className={`mt-1 text-lg font-semibold ${
                         dimensionalModel.summary.warning_count ? "text-[#9a6700]" : "text-[#1a7f37]"
                       }`}>
                         {dimensionalModel.summary.warning_count}
                       </p>
-                    </div>
+                    </button>
                   </div>
 
                   <div className="mt-5">
@@ -3314,31 +3557,6 @@ export default function Home() {
                       No child rows are synthesized · bridge tables proposed: 0 · model status: design only
                     </p>
                   </div>
-
-                  {(dimensionalModel.warnings.length > 0 ||
-                    dimensionalModel.out_of_scope_dimensions.length > 0 ||
-                    (tableGrains?.warnings.length ?? 0) > 0) && (
-                    <div className="mt-5 rounded-lg border border-[#d4a72c]/40 bg-[#fff8c5]/60 p-3">
-                      <h3 className="flex items-center gap-2 text-sm font-semibold text-[#9a6700]">
-                        <AlertTriangle size={14} /> Model warnings and scope limits
-                      </h3>
-                      <ul className="mt-2 space-y-1.5 text-[10px] leading-5 text-[#59636e]">
-                        {dimensionalModel.warnings.map((warning, index) => (
-                          <li key={`${warning.type}-${warning.model_object ?? ""}-${index}`}>
-                            {warning.message}
-                          </li>
-                        ))}
-                        {tableGrains?.warnings.map((warning, index) => (
-                          <li key={`grain-${warning.type}-${index}`}>{warning.message}</li>
-                        ))}
-                        {dimensionalModel.out_of_scope_dimensions.map((dimension) => (
-                          <li key={dimension.name}>
-                            {dimension.name} is not included because source table Erp.{dimension.source_table} is outside this run&apos;s scope.
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
 
                   {tableGrains && (
                     <details className="mt-5 rounded-lg border border-[#d8dee4] bg-[#f6f8fa] px-3 py-2.5">
