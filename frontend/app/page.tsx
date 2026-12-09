@@ -2353,7 +2353,7 @@ export default function Home() {
           </div>
         </header>
 
-        <section id="overview" className="scroll-mt-24 pt-7">
+        <section id="overview" className="scroll-mt-24 pt-5">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#59636e]">Overview</p>
@@ -2382,7 +2382,7 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
             {[
               { label: "Sample tables", value: catalog?.seeded ? `${catalog.erp_table_count} + ${catalog.ice_table_count}` : "Not seeded", detail: "Erp + Ice schemas", icon: Database },
               { label: "Sample rows", value: catalog?.seeded ? (totalRows ?? 0).toLocaleString() : "—", detail: "Read from embedded DuckDB", icon: Table2 },
@@ -2404,7 +2404,7 @@ export default function Home() {
             })}
           </div>
 
-          <div className="mt-5 grid gap-4 xl:grid-cols-[1fr_1fr]">
+          <div className="mt-4 grid gap-4 xl:grid-cols-[1fr_1fr]">
             <div className="rounded-xl border border-[#d0d7de] bg-white p-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -2454,17 +2454,245 @@ export default function Home() {
           </div>
         </section>
 
+        <div id="projects-scope" className="mt-5 scroll-mt-24 grid gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(340px,0.7fr)] items-start">
+          <div className="rounded-2xl border border-[#d0d7de] bg-white p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#59636e]">
+                  Sample ERP dataset
+                </p>
+                <h2 className="mt-1.5 text-lg font-semibold">Configure discovery scope</h2>
+                <p className="mt-1 max-w-2xl text-xs leading-5 text-[#59636e]">
+                  Choose an Epicor-style sample scope. Profiling and workflow execution
+                  run against local DuckDB; no external database connection is used.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-1.5 text-xs">
+                <Database size={14} className="text-[#1f2328]" />
+                <span className={catalog?.seeded ? "text-[#1a7f37]" : "text-[#9a6700]"}>
+                  {loading ? "Checking dataset" : catalog?.seeded ? "49 tables ready" : "Dataset not seeded"}
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+              {presetOptions.map((option) => (
+                <button
+                  key={option.value}
+                  onClick={() => setPreset(option.value)}
+                  className={`rounded-xl border p-3 text-left transition ${
+                    preset === option.value
+                      ? "border-[#1f2328] bg-[#f6f8fa]"
+                      : "border-[#d0d7de] bg-[#f6f8fa] hover:border-[#8c959f]"
+                  }`}
+                >
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#1f2328]">{option.label}</span>
+                    {preset === option.value && <Check size={14} className="text-[#1f2328]" />}
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-[#59636e]">{option.detail}</span>
+                </button>
+              ))}
+            </div>
+
+            {preset === "custom" && (
+              <div className="mt-3 max-h-48 overflow-auto rounded-xl border border-[#d0d7de] bg-[#f6f8fa] p-3">
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {catalog?.tables.map((table) => (
+                    <label key={table.name} className="flex items-center gap-2 text-xs text-[#24292f]">
+                      <input
+                        type="checkbox"
+                        checked={selectedTables.includes(table.name)}
+                        onChange={(event) =>
+                          setSelectedTables((current) =>
+                            event.target.checked
+                              ? [...current, table.name]
+                              : current.filter((name) => name !== table.name),
+                          )
+                        }
+                        className="accent-[#1f2328]"
+                      />
+                      Erp.{table.name}
+                      <span className="ml-auto text-[#656d76]">P{table.priority}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+              <label className="block">
+                <span className="text-xs font-medium text-[#59636e]">Project name</span>
+                <input
+                  value={projectName}
+                  onChange={(event) => setProjectName(event.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-2 text-xs outline-none transition focus:border-[#1f2328]"
+                />
+              </label>
+              <label className="flex items-center gap-2 pb-1.5 text-xs text-[#24292f]">
+                <input
+                  type="checkbox"
+                  checked={useIceMetadata}
+                  onChange={(event) => setUseIceMetadata(event.target.checked)}
+                  className="accent-[#1f2328]"
+                />
+                Enrich with Ice metadata
+              </label>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#d0d7de] pt-4">
+              <p className="text-xs text-[#59636e]">
+                Scope: <span className="font-medium text-[#24292f]">{selectedTableCount} Erp tables</span>
+                {catalog?.seeded && <> · {selectedTableRows.toLocaleString()} sample rows</>}
+              </p>
+              <div className="flex gap-2">
+                <button
+                  disabled={busy}
+                  onClick={() => void seedDataset()}
+                  className="inline-flex items-center gap-2 rounded-lg border border-[#d0d7de] px-3 py-2 text-xs font-medium text-[#24292f] transition hover:bg-[#eaeef2] disabled:opacity-50"
+                >
+                  <RefreshCw size={13} />
+                  {catalog?.seeded ? "Reseed sample data" : "Seed sample data"}
+                </button>
+                <button
+                  disabled={busy || loading || !catalog?.seeded || !projectName.trim() || selectedTableCount === 0}
+                  onClick={() => void startRun()}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#1f2328] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#09090b] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Play size={13} />
+                  Start discovery run
+                </button>
+              </div>
+            </div>
+            {error && (
+              <p role="alert" className="mt-3 flex items-center gap-2 text-xs text-[#cf222e]">
+                <CircleAlert size={14} />
+                {error}
+              </p>
+            )}
+          </div>
+
+          <aside className="space-y-4">
+            <div className="rounded-2xl border border-[#d0d7de] bg-white p-5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#59636e]">
+                    Run control
+                  </p>
+                  <h2 className="mt-1 text-base font-semibold">Run status &amp; artifacts</h2>
+                </div>
+                <Activity className="text-[#1f2328]" size={16} />
+              </div>
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-2">
+                <div className="min-w-0">
+                  <p className="text-[9px] uppercase tracking-wider text-[#656d76]">Run ID</p>
+                  <p className="truncate font-mono text-[11px] text-[#24292f]">{runId ?? "No run started"}</p>
+                </div>
+                {runStatus && (
+                  <span className={`shrink-0 text-[11px] font-medium capitalize ${
+                    runStatus === "completed" ? "text-[#1a7f37]" :
+                    runStatus === "failed" ? "text-[#cf222e]" :
+                    runStatus === "waiting_for_approval" ? "text-[#9a6700]" :
+                    runStatus === "cancelled" ? "text-[#59636e]" : "text-[#1f2328]"
+                  }`}>{runStatus.replaceAll("_", " ")}</span>
+                )}
+              </div>
+              {runId && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  {canCancelRun && (
+                    <button
+                      type="button"
+                      onClick={() => void cancelCurrentRun()}
+                      disabled={runActionBusy}
+                      className="rounded-lg border border-[#ff8182]/50 bg-[#ffebe9] px-2.5 py-1.5 text-[11px] font-medium text-[#cf222e] transition hover:bg-[#ffcecb] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Cancel run
+                    </button>
+                  )}
+                  {runStatus === "failed" && failedNode && (
+                    <button
+                      type="button"
+                      onClick={() => void retryFailedNode()}
+                      disabled={runActionBusy}
+                      className="rounded-lg border border-[#1f2328] bg-[#1f2328] px-2.5 py-1.5 text-[11px] font-medium text-white transition hover:bg-[#09090b] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Retry {failedNode.data.label}
+                    </button>
+                  )}
+                  {runActionMessage && (
+                    <p className="text-[11px] text-[#59636e]" role="status">
+                      {runActionMessage}
+                    </p>
+                  )}
+                </div>
+              )}
+              {artifacts.length > 0 && (
+                <div className="mt-3 border-t border-[#d0d7de] pt-3">
+                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#59636e]">
+                    Persisted artifacts ({artifacts.length})
+                  </p>
+                  <div className="max-h-32 space-y-1.5 overflow-auto pr-1">
+                    {artifacts.map((artifact) => (
+                      <button
+                        key={artifact.id}
+                        type="button"
+                        onClick={() => {
+                          const producer = nodes.find((node) => node.id === artifact.producer_node);
+                          if (producer) selectWorkflowNode(producer.id, producer.data.label);
+                        }}
+                        className="flex w-full items-center gap-2 text-left font-mono text-[11px] text-[#24292f] hover:text-[#1f2328]"
+                      >
+                        <ScrollText size={12} className="shrink-0 text-[#1f2328]" />
+                        <span className="truncate">{artifact.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-[#d0d7de] bg-white p-5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#59636e]">
+                    Event stream
+                  </p>
+                  <h2 className="mt-1 text-base font-semibold">Backend activity</h2>
+                </div>
+                <span className="size-2 rounded-full bg-[#656d76]" />
+              </div>
+              <div className="mt-3 max-h-[168px] space-y-1.5 overflow-auto pr-1">
+                {activity.length === 0 && (
+                  <p className="rounded-lg border border-dashed border-[#d0d7de] px-3 py-4 text-center text-xs text-[#656d76]">
+                    Start a run to view persisted workflow events.
+                  </p>
+                )}
+                {[...activity].reverse().map((event, index) => (
+                  <div key={`${event.type}-${index}`} className="rounded-lg bg-[#f6f8fa] px-2.5 py-2">
+                    <p className="text-[9px] font-semibold uppercase tracking-wider text-[#1f2328]">
+                      {event.type.replaceAll("_", " ")}
+                    </p>
+                    <p className="mt-0.5 truncate text-[11px] text-[#59636e]">
+                      {String(event.payload.summary ?? event.payload.node_id ?? event.payload.name ?? event.payload.status ?? "")}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </aside>
+        </div>
+
         <section
           id="workflow-runs"
           ref={workflowRef}
-          className="mt-7 scroll-mt-24 rounded-2xl border border-[#d0d7de] bg-white p-5 sm:p-6"
+          className="mt-5 scroll-mt-24 rounded-2xl border border-[#d0d7de] bg-white p-5"
         >
-          <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
+          <div className="mb-3 flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#59636e]">
                 BPMN 2.0 Process Orchestration
               </p>
-              <h2 className="mt-1 text-xl font-semibold text-[#1f2328]">
+              <h2 className="mt-1 text-lg font-semibold text-[#1f2328]">
                 Interactive end-to-end workflow
               </h2>
               <p className="mt-1 max-w-3xl text-xs leading-5 text-[#59636e]">
@@ -2532,125 +2760,7 @@ export default function Home() {
           />
         </section>
 
-        <div id="projects-scope" className="mt-7 scroll-mt-24 grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(390px,0.85fr)]">
-          <section className="space-y-6">
-            <div className="rounded-2xl border border-[#d0d7de] bg-white p-5 sm:p-6">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#59636e]">
-                    Sample ERP dataset
-                  </p>
-                  <h2 className="mt-2 text-xl font-semibold">Configure discovery scope</h2>
-                  <p className="mt-2 max-w-2xl text-sm leading-6 text-[#59636e]">
-                    Choose an Epicor-style sample scope. Profiling and workflow execution
-                    run against local DuckDB; no external database connection is used.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-2 text-xs">
-                  <Database size={15} className="text-[#1f2328]" />
-                  <span className={catalog?.seeded ? "text-[#1a7f37]" : "text-[#9a6700]"}>
-                    {loading ? "Checking dataset" : catalog?.seeded ? "49 tables ready" : "Dataset not seeded"}
-                  </span>
-                </div>
-              </div>
-
-              <div className="mt-6 grid gap-3 sm:grid-cols-2">
-                {presetOptions.map((option) => (
-                  <button
-                    key={option.value}
-                    onClick={() => setPreset(option.value)}
-                    className={`rounded-xl border p-4 text-left transition ${
-                      preset === option.value
-                        ? "border-[#1f2328] bg-[#f6f8fa]"
-                        : "border-[#d0d7de] bg-[#f6f8fa] hover:border-[#8c959f]"
-                    }`}
-                  >
-                    <span className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-medium text-[#1f2328]">{option.label}</span>
-                      {preset === option.value && <Check size={16} className="text-[#1f2328]" />}
-                    </span>
-                    <span className="mt-1 block text-xs text-[#59636e]">{option.detail}</span>
-                  </button>
-                ))}
-              </div>
-
-              {preset === "custom" && (
-                <div className="mt-4 max-h-56 overflow-auto rounded-xl border border-[#d0d7de] bg-[#f6f8fa] p-3">
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {catalog?.tables.map((table) => (
-                      <label key={table.name} className="flex items-center gap-2 text-xs text-[#24292f]">
-                        <input
-                          type="checkbox"
-                          checked={selectedTables.includes(table.name)}
-                          onChange={(event) =>
-                            setSelectedTables((current) =>
-                              event.target.checked
-                                ? [...current, table.name]
-                                : current.filter((name) => name !== table.name),
-                            )
-                          }
-                          className="accent-[#1f2328]"
-                        />
-                        Erp.{table.name}
-                        <span className="ml-auto text-[#656d76]">P{table.priority}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="mt-5 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
-                <label className="block">
-                  <span className="text-xs font-medium text-[#59636e]">Project name</span>
-                  <input
-                    value={projectName}
-                    onChange={(event) => setProjectName(event.target.value)}
-                    className="mt-2 w-full rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-2.5 text-sm outline-none transition focus:border-[#1f2328]"
-                  />
-                </label>
-                <label className="flex items-center gap-2 pb-2 text-sm text-[#24292f]">
-                  <input
-                    type="checkbox"
-                    checked={useIceMetadata}
-                    onChange={(event) => setUseIceMetadata(event.target.checked)}
-                    className="accent-[#1f2328]"
-                  />
-                  Enrich with Ice metadata
-                </label>
-              </div>
-
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#d0d7de] pt-5">
-                <p className="text-xs text-[#59636e]">
-                  Scope: <span className="text-[#24292f]">{selectedTableCount} Erp tables</span>
-                  {catalog?.seeded && <> · {selectedTableRows.toLocaleString()} sample rows</>}
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    disabled={busy}
-                    onClick={() => void seedDataset()}
-                    className="inline-flex items-center gap-2 rounded-lg border border-[#d0d7de] px-3 py-2.5 text-xs font-medium text-[#24292f] transition hover:bg-[#eaeef2] disabled:opacity-50"
-                  >
-                    <RefreshCw size={14} />
-                    {catalog?.seeded ? "Reseed sample data" : "Seed sample data"}
-                  </button>
-                  <button
-                    disabled={busy || loading || !catalog?.seeded || !projectName.trim() || selectedTableCount === 0}
-                    onClick={() => void startRun()}
-                    className="inline-flex items-center gap-2 rounded-lg bg-[#1f2328] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#09090b] disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <Play size={14} />
-                    Start discovery run
-                  </button>
-                </div>
-              </div>
-              {error && (
-                <p role="alert" className="mt-4 flex items-center gap-2 text-xs text-[#cf222e]">
-                  <CircleAlert size={14} />
-                  {error}
-                </p>
-              )}
-            </div>
-
+        <section className="mt-5 space-y-5">
             <div id="source-explorer" className="scroll-mt-24 rounded-2xl border border-[#d0d7de] bg-white p-5 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
@@ -4157,118 +4267,7 @@ export default function Home() {
                 the embedded DuckDB sample. No generated SQL is executed on SQL Server.
               </p>
             </section>
-          </section>
-
-          <aside className="scroll-mt-24 space-y-6">
-            <div className="rounded-2xl border border-[#d0d7de] bg-white p-5 sm:p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#59636e]">
-                    Run control
-                  </p>
-                  <h2 className="mt-2 text-lg font-semibold">Run status &amp; artifacts</h2>
-                </div>
-                <Activity className="text-[#1f2328]" size={18} />
-              </div>
-              <div className="mt-4 rounded-lg border border-[#d0d7de] bg-[#f6f8fa] px-3 py-2.5">
-                <p className="text-[10px] uppercase tracking-wider text-[#656d76]">Run ID</p>
-                <p className="mt-1 break-all font-mono text-xs text-[#24292f]">{runId ?? "No run started"}</p>
-              </div>
-              {runStatus && (
-                <div className="mt-5 flex items-center justify-between border-t border-[#d0d7de] pt-4 text-xs">
-                  <span className="text-[#59636e]">Run status</span>
-                  <span className={`font-medium ${
-                    runStatus === "completed" ? "text-[#1a7f37]" :
-                    runStatus === "failed" ? "text-[#cf222e]" :
-                    runStatus === "waiting_for_approval" ? "text-[#9a6700]" :
-                    runStatus === "cancelled" ? "text-[#59636e]" : "text-[#1f2328]"
-                  }`}>{runStatus.replaceAll("_", " ")}</span>
-                </div>
-              )}
-              {runId && (
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  {canCancelRun && (
-                    <button
-                      type="button"
-                      onClick={() => void cancelCurrentRun()}
-                      disabled={runActionBusy}
-                      className="rounded-lg border border-[#ff8182]/50 bg-[#ffebe9] px-3 py-2 text-xs font-medium text-[#cf222e] transition hover:bg-[#ffcecb] disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      Cancel run
-                    </button>
-                  )}
-                  {runStatus === "failed" && failedNode && (
-                    <button
-                      type="button"
-                      onClick={() => void retryFailedNode()}
-                      disabled={runActionBusy}
-                      className="rounded-lg border border-[#1f2328] bg-[#1f2328] px-3 py-2 text-xs font-medium text-white transition hover:bg-[#09090b] disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      Retry {failedNode.data.label}
-                    </button>
-                  )}
-                  {runActionMessage && (
-                    <p className="text-xs text-[#59636e]" role="status">
-                      {runActionMessage}
-                    </p>
-                  )}
-                </div>
-              )}
-              {artifacts.length > 0 && (
-                <div className="mt-4 border-t border-[#d0d7de] pt-4">
-                  <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[#59636e]">
-                    Persisted artifacts
-                  </p>
-                  <div className="space-y-2">
-                    {artifacts.map((artifact) => (
-                      <button
-                        key={artifact.id}
-                        type="button"
-                        onClick={() => {
-                          const producer = nodes.find((node) => node.id === artifact.producer_node);
-                          if (producer) selectWorkflowNode(producer.id, producer.data.label);
-                        }}
-                        className="flex items-center gap-2 font-mono text-xs text-[#24292f] hover:text-[#1f2328]"
-                      >
-                        <ScrollText size={13} className="text-[#1f2328]" />
-                        {artifact.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="rounded-2xl border border-[#d0d7de] bg-white p-5 sm:p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#59636e]">
-                    Event stream
-                  </p>
-                  <h2 className="mt-2 text-lg font-semibold">Backend activity</h2>
-                </div>
-                <span className="size-2 rounded-full bg-[#656d76]" />
-              </div>
-              <div className="mt-4 max-h-[280px] space-y-2 overflow-auto">
-                {activity.length === 0 && (
-                  <p className="rounded-lg border border-dashed border-[#d0d7de] px-3 py-5 text-center text-xs text-[#656d76]">
-                    Start a run to view persisted workflow events.
-                  </p>
-                )}
-                {[...activity].reverse().map((event, index) => (
-                  <div key={`${event.type}-${index}`} className="rounded-lg bg-[#f6f8fa] px-3 py-2.5">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[#1f2328]">
-                      {event.type.replaceAll("_", " ")}
-                    </p>
-                    <p className="mt-1 text-xs text-[#59636e]">
-                      {String(event.payload.summary ?? event.payload.node_id ?? event.payload.name ?? event.payload.status ?? "")}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </aside>
-        </div>
+        </section>
       </div>
       </div>
       {inspectorSelection && (
